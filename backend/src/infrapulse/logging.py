@@ -1,14 +1,29 @@
 import logging
 import logging.config
 import sys
+from types import TracebackType
 from typing import Any
 from uuid import UUID
 
 import structlog
+from structlog.contextvars import get_contextvars
 
 SAFE_EVENTS = frozenset(
-    {"readiness_failed", "scheduler_child_exited", "scheduler_shutdown", "smoke_completed"}
+    {
+        "readiness_failed",
+        "request_completed",
+        "request_failed",
+        "scheduler_child_exited",
+        "scheduler_shutdown",
+        "smoke_completed",
+    }
 )
+
+
+def failure_line(traceback: TracebackType) -> int:
+    while traceback.tb_next is not None:
+        traceback = traceback.tb_next
+    return traceback.tb_lineno
 
 
 def safe_fields(
@@ -16,17 +31,37 @@ def safe_fields(
 ) -> structlog.types.EventDict:
     value = event.get("event")
     name = value if isinstance(value, str) and value in SAFE_EVENTS else "runtime_event"
-    fields = {"event": name}
+    fields: structlog.types.EventDict = {"event": name}
     level = event.get("level")
     if isinstance(level, str) and level in {"debug", "info", "warning", "error", "critical"}:
         fields["level"] = level
-    if fields["event"] == "smoke_completed":
-        task_id = event.get("task_id")
-        if isinstance(task_id, str):
+    identifiers = {"request_id": get_contextvars().get("request_id")}
+    if name == "smoke_completed":
+        identifiers["task_id"] = event.get("task_id")
+    for key, identifier in identifiers.items():
+        if isinstance(identifier, str) and len(identifier) == 36:
             try:
-                fields["task_id"] = str(UUID(task_id))
+                fields[key] = str(UUID(identifier))
             except ValueError:
                 pass
+    status = event.get("status")
+    if name == "request_completed" and type(status) is int and 100 <= status <= 599:
+        fields["status"] = status
+    dependency = event.get("dependency")
+    if name == "readiness_failed" and dependency in ("postgres", "schema", "redis"):
+        fields["dependency"] = dependency
+    exc_info = event.get("exc_info")
+    if exc_info is True:
+        exc_info = sys.exc_info()
+    if (
+        isinstance(exc_info, tuple)
+        and len(exc_info) == 3
+        and isinstance(exc_info[2], TracebackType)
+    ):
+        fields["exception_line"] = failure_line(exc_info[2])
+    line = event.get("exception_line")
+    if name == "request_failed" and type(line) is int and line > 0:
+        fields["exception_line"] = line
     return fields
 
 
@@ -47,8 +82,8 @@ def configure_logging(level: str) -> None:
                 "safe_json": {
                     "()": structlog.stdlib.ProcessorFormatter,
                     "foreign_pre_chain": [structlog.stdlib.add_log_level],
+                    "use_get_message": False,
                     "processors": [
-                        structlog.stdlib.ProcessorFormatter.remove_processors_meta,
                         safe_fields,
                         structlog.processors.TimeStamper(fmt="iso", utc=True),
                         structlog.processors.JSONRenderer(),
@@ -81,10 +116,9 @@ def main() -> None:
     from infrapulse.config import Settings
 
     try:
-        settings = Settings.load()
-        _ = settings.database_url, settings.redis_url
-    except RuntimeError:
-        sys.exit("Invalid InfraPulse API configuration")
+        settings = Settings.load("api")
+    except RuntimeError as exc:
+        sys.exit(str(exc))
     configure_logging(settings.log_level)
     run(
         "infrapulse.api:create_app",
@@ -92,6 +126,7 @@ def main() -> None:
         host="0.0.0.0",
         port=8000,
         access_log=False,
-        proxy_headers=False,
+        proxy_headers=settings.trusted_proxy is not None,
+        forwarded_allow_ips=str(settings.trusted_proxy) if settings.trusted_proxy else "",
         log_config=None,
     )

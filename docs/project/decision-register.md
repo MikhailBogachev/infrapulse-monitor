@@ -148,7 +148,7 @@ The owner reviewed the final Git diff, reported no blocking findings and accepte
 
 ## Approved Stage 05 planning decisions
 
-The owner approved the [Backend Development Plan](../development/backend-development-plan.md) and all ten decisions on **2026-11-30**. Stage 05 is **IN PROGRESS** for planning. This approval covers the plan and its decisions. The IP-008-P0 final diff still requires Owner Review, and backend implementation requires explicit authorization.
+The owner approved the [Backend Development Plan](../development/backend-development-plan.md) and all ten decisions on **2026-11-30**. The owner confirmed IP-008-P0 merged, local main synchronized, the closure checklist passed 11/11 and all five required jobs passed in [planning CI run 46355969575](https://github.com/MikhailBogachev/infrapulse-monitor/actions/runs/46355969575). The owner explicitly authorized IP-008 implementation.
 
 | ID | Decision | Status | Approved direction |
 |---|---|---|---|

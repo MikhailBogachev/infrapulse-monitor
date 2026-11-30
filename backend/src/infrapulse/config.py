@@ -1,9 +1,30 @@
+from ipaddress import IPv4Address, IPv6Address
 from pathlib import Path
-from typing import Literal
-from urllib.parse import quote
+from typing import Annotated, Literal
+from urllib.parse import quote, urlsplit
 
-from pydantic import Field, SecretStr, ValidationError
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import AfterValidator, Field, SecretStr, StringConstraints, ValidationError
+from pydantic_settings import BaseSettings, SettingsConfigDict, SettingsError
+
+Role = Literal["api", "worker", "scheduler", "broker", "migration"]
+
+
+def validate_port(endpoint: str) -> str:
+    if urlsplit(f"//{endpoint}").port == 0:
+        raise ValueError("Port must be positive")
+    return endpoint
+
+
+HOST_PATTERN = r"(?:[a-zA-Z0-9_.-]+|\[[a-fA-F0-9:.]+\])"
+Host = Annotated[
+    str, StringConstraints(pattern=rf"^{HOST_PATTERN}$"), AfterValidator(validate_port)
+]
+DatabaseEndpoint = Annotated[
+    str,
+    StringConstraints(pattern=rf"^{HOST_PATTERN}(?::[0-9]+)?$"),
+    AfterValidator(validate_port),
+]
+Username = Annotated[str, StringConstraints(min_length=1, strip_whitespace=True)]
 
 
 class Settings(BaseSettings):
@@ -13,23 +34,43 @@ class Settings(BaseSettings):
         hide_input_in_errors=True,
     )
 
-    db_host: str = "postgres"
-    db_user: str = "infrapulse_app"
+    environment: Literal["development", "testing", "production"] = "development"
+    db_host: DatabaseEndpoint = "postgres"
+    db_user: Username = "infrapulse_app"
     db_password: SecretStr | None = None
-    broker_host: str = "rabbitmq"
-    broker_user: str = "infrapulse"
+    broker_host: Host = "rabbitmq"
+    broker_user: Username = "infrapulse"
     broker_password: SecretStr | None = None
-    redis_host: str = "redis"
+    redis_host: Host = "redis"
     redis_password: SecretStr | None = None
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     readiness_timeout: float = Field(default=2, gt=0, le=10)
+    trusted_proxy: IPv4Address | IPv6Address | None = None
 
     @classmethod
-    def load(cls) -> "Settings":
+    def load(cls, role: Role | None = None) -> "Settings":
         try:
-            return cls()
-        except ValidationError:
+            settings = cls()
+        except (ValidationError, SettingsError):
             raise RuntimeError("Invalid InfraPulse service configuration") from None
+        if role is not None:
+            settings.require(role)
+        return settings
+
+    def require(self, role: Role) -> None:
+        required = {
+            "api": ("db_password", "redis_password"),
+            "worker": ("db_password", "broker_password"),
+            "scheduler": ("db_password", "broker_password"),
+            "broker": ("broker_password",),
+            "migration": ("db_password",),
+        }
+        for field in required[role]:
+            value = getattr(self, field)
+            if value is None or not value.get_secret_value().strip():
+                raise RuntimeError(
+                    f"Missing required configuration for {role}: INFRAPULSE_{field.upper()}"
+                )
 
     @property
     def database_url(self) -> str:
@@ -51,7 +92,7 @@ class Settings(BaseSettings):
 
 
 def credential(value: SecretStr | None) -> str:
-    if value is None or not value.get_secret_value():
+    if value is None or not value.get_secret_value().strip():
         raise RuntimeError("Required service credential is missing")
     return quote(value.get_secret_value(), safe="")
 

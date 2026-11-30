@@ -8,10 +8,10 @@
 | Stage 00–04 | COMPLETED AND APPROVED |
 | IP-007 | COMPLETED AND MERGED |
 | Backend Development Plan and BP-001–BP-010 | APPROVED · 2026-11-30 |
-| Stage 05 | IN PROGRESS · planning only |
-| Backend implementation | NOT STARTED |
-| IP-008-P0 | READY TO COMMIT · final diff awaiting Owner Review, commit and merge |
-| IP-008–IP-020 | PENDING |
+| Stage 05 and M1 — Application Foundation | IN PROGRESS |
+| IP-008-P0 | COMPLETED AND MERGED |
+| IP-008 | READY FOR OWNER REVIEW |
+| IP-009–IP-020 | PENDING |
 | Stage 06–09 | PENDING |
 
 This plan defines the order, acceptance and evidence for Stage 05. The [PRD](../product/prd.md), [SRS](../product/srs.md), [business rules](../product/business-rules.md), [acceptance criteria](../product/acceptance-criteria.md), [backlog](../product/product-backlog.md) and [system design](../architecture/system-architecture.md) govern the implementation. See [Stage 04 setup](setup.md), the [six accepted experiments](technical-spikes.md) and [IP-007 Final Owner Acceptance](../project/decision-register.md#ip-007-verification) for the verified starting point.
@@ -66,7 +66,7 @@ All tasks are mandatory and execute in the order below. The [Stage 05 implementa
 
 | Task | Branch | Approved dependencies |
 |---|---|---|
-| [IP-008](#ip-008) Backend Foundation & Persistence | `feat/IP-008-backend-foundation` | IP-007 |
+| [IP-008](#ip-008) Backend Foundation & Persistence | `feat/IP-008-backend-foundation` | IP-007, IP-008-P0 |
 | [IP-009](#ip-009) Authentication & Session Management | `feat/IP-009-authentication` | IP-008 |
 | [IP-010](#ip-010) Users & Workspaces | `feat/IP-010-workspaces` | IP-009 |
 | [IP-011](#ip-011) Monitor Management | `feat/IP-011-monitor-management` | IP-010 |
@@ -91,6 +91,8 @@ Extend the existing typed settings, secret injection, async/sync factories, tran
 - Verify startup with valid settings and fail-safe startup with invalid or missing required configuration. Preserve liveness independence and bounded DB/Redis/schema readiness.
 - Verify per-operation API and per-child worker resource lifecycle, rollback and cleanup, fresh DB migration, isolated fixtures and stable, sanitized error responses. Check secret redaction with synthetic markers and preserve existing smoke tests and CI.
 - Limit schema work to the foundation. Use module-owned migrations for subsequent business entities.
+
+See the [foundation guide](setup.md#backend-foundation) and [local evidence](../product/requirements-traceability-matrix.md#ip-008-local-evidence). Owner Review and required CI, including native Linux worker lifecycle evidence under BP-008, remain pending.
 
 <a id="ip-009"></a>
 
@@ -259,7 +261,7 @@ Stage 07 applies the [SRS measurement protocol](../product/srs.md#performance-me
 - **Documentation.** Update API and development documentation, matrix evidence and risks or limitations as applicable.
 - **Acceptance and delivery.** Complete Owner Review, resolve blockers, pass the required CI jobs, merge the PR with explicit approval and synchronize local main. Give a brief reason for each N/A criterion.
 
-`READY FOR OWNER REVIEW` means implementation and task checks are ready for the owner. `READY TO COMMIT` for implementation tasks follows the owner's review of the final diff. `COMPLETED AND MERGED` requires merge and local main synchronization. IP-008-P0 records the requested documentation readiness status with its final diff review still pending.
+`READY FOR OWNER REVIEW` means implementation and task checks are ready for the owner. `READY TO COMMIT` for implementation tasks follows the owner's review of the final diff. `COMPLETED AND MERGED` requires merge and local main synchronization.
 
 ## Stage 05 definition of done
 
@@ -321,7 +323,7 @@ Escalate any change to approved product behavior or architecture to the owner. L
 
 ## Implementation workflow
 
-Use the [development workflow](workflow.md) and AGENTS.md. For each task use one primary prompt with its scope, dependencies, evidence and handoff. Implement and self-validate, fix in-scope defects and submit the final diff for Owner Review. Proceed to commit, PR and merge only under the approved GitHub Flow and required CI. Resolve material blockers before delivery. The next prompt is for IP-008 only. The owner controls its start.
+Use the [development workflow](workflow.md) and AGENTS.md. For each task use one primary prompt with its scope, dependencies, evidence and handoff. Implement and self-validate, fix in-scope defects and submit the final diff for Owner Review. Proceed to commit, PR and merge only under the approved GitHub Flow and required CI. Resolve material blockers before delivery. The owner controls the start of each task.
 
 ## Stage entry and exit criteria
 

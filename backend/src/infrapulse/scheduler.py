@@ -37,7 +37,11 @@ def stop(children: list[subprocess.Popen[bytes]]) -> None:
 
 
 def supervise() -> int:
-    configure_logging(Settings.load().log_level)
+    try:
+        settings = Settings.load("scheduler")
+    except RuntimeError as exc:
+        sys.exit(str(exc))
+    configure_logging(settings.log_level)
     stopping = False
 
     def request_stop(signum: int, frame: object) -> None:
