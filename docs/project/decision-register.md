@@ -134,7 +134,7 @@ See the [design system](../design/design-system.md), [MVP screen specifications]
 
 ## IP-007 verification
 
-IP-007 and Stage 04 are **COMPLETED AND APPROVED**. Stage 05 is **PENDING** and requires explicit owner authorization. [Draft PR #7](https://github.com/MikhailBogachev/infrapulse-monitor/pull/7) remains open.
+Stage 04 is **COMPLETED AND APPROVED** and IP-007 is **COMPLETED AND MERGED**. The owner confirmed that [PR #7](https://github.com/MikhailBogachev/infrapulse-monitor/pull/7) merged and local main was synchronized. The owner reported all five required jobs passed in [final CI run 46121476749](https://github.com/MikhailBogachev/infrapulse-monitor/actions/runs/46121476749). The table below preserves the earlier approval evidence.
 
 | Gate | Status | Evidence |
 |---|---|---|
@@ -145,3 +145,20 @@ IP-007 and Stage 04 are **COMPLETED AND APPROVED**. Stage 05 is **PENDING** and 
 | Owner Approval | APPROVED | 2026-11-28 |
 
 The owner reviewed the final Git diff, reported no blocking findings and accepted all mandatory technical spikes, mandatory CI verification, the runtime evidence review, the finalized documentation and the GitHub Ruleset configuration.
+
+## Approved Stage 05 planning decisions
+
+The owner approved the [Backend Development Plan](../development/backend-development-plan.md) and all ten decisions on **2026-11-30**. Stage 05 is **IN PROGRESS** for planning. This approval covers the plan and its decisions. The IP-008-P0 final diff still requires Owner Review, and backend implementation requires explicit authorization.
+
+| ID | Decision | Status | Approved direction |
+|---|---|---|---|
+| <a id="bp-001"></a> BP-001 | Backend Task Decomposition | APPROVED | Deliver IP-008–IP-020 in sequence. Give outbox, secure transport/egress, execution guard and retention separate tasks. |
+| <a id="bp-002"></a> BP-002 | Security-first Implementation | APPROVED | Gate user-target execution on verified secure transport, production egress and execution guard. Keep real execution disabled or controlled until the business path is ready. |
+| <a id="bp-003"></a> BP-003 | Incremental Database Schema | APPROVED | Add schema with the owning module and preserve merged migrations unless a change is separately justified. |
+| <a id="bp-004"></a> BP-004 | Atomic Business State Processing | APPROVED | IP-016 processes results, monitor state, incident lifecycle and outbox events in one transaction. |
+| <a id="bp-005"></a> BP-005 | Testing During Implementation | APPROVED | Add applicable unit, integration, concurrency, security and regression evidence alongside implementation. |
+| <a id="bp-006"></a> BP-006 | Task Definition of Done | APPROVED | Apply the shared criteria plus task-specific acceptance to all 13 tasks. |
+| <a id="bp-007"></a> BP-007 | Stage 05 Definition of Done | APPROVED | Require backend MVP implementation, end-to-end integration, mandatory CI and Owner Approval. |
+| <a id="bp-008"></a> BP-008 | Native Linux Verification | APPROVED | Verify egress, worker lifecycle and process isolation on native Linux. Keep macOS/Docker Desktop for local development and GitHub Actions as the required gate. Separate VM/VPS availability is unconfirmed. |
+| <a id="bp-009"></a> BP-009 | Lean Codex Workflow | APPROVED | Use one primary prompt per task, with in-scope implementation, verification and fixes in the same session. Iterate for material defects, blockers or decisions. |
+| <a id="bp-010"></a> BP-010 | Backend Development Plan Documentation | APPROVED | Record and reconcile the plan before IP-008 implementation. |

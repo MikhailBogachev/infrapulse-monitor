@@ -3,12 +3,12 @@ Open-source, self-hosted infrastructure and API monitoring platform with a web i
 
 ## Project status
 
-- Stage 00 — Project Initialization is approved and complete.
+- Stage 00 — Project Initialization is COMPLETED AND APPROVED.
 - Stage 01 — Product Discovery is COMPLETED AND APPROVED.
 - Stage 02 — System Design is COMPLETED AND APPROVED.
 - Stage 03 — UI/UX is COMPLETED AND APPROVED.
 - Stage 04 — Development Setup is COMPLETED AND APPROVED.
-- Stage 05 — Backend is PENDING.
+- Stage 05 — Backend is IN PROGRESS (planning only). [Backend Development Plan](docs/development/backend-development-plan.md) is APPROVED. Backend implementation is NOT STARTED.
 - IP-000 — Project Context Initialization is accepted.
 - IP-001 — Project Initialization Baseline Corrections is complete and merged.
 - IP-002 — Product Discovery Decision Review is approved.
@@ -16,7 +16,7 @@ Open-source, self-hosted infrastructure and API monitoring platform with a web i
 - IP-004 — Product Requirements Finalization is COMPLETED AND MERGED.
 - IP-005 — System Design and Architecture is COMPLETED AND APPROVED.
 - IP-006 — UI/UX Design is COMPLETED AND APPROVED.
-- IP-007 — Development Environment Setup is COMPLETED AND APPROVED. See [IP-007 Final Owner Acceptance](docs/project/decision-register.md#ip-007-verification).
+- IP-007 — Development Environment Setup is COMPLETED AND MERGED. See [IP-007 Final Owner Acceptance](docs/project/decision-register.md#ip-007-verification).
 
 ## Development setup
 
