@@ -1,6 +1,6 @@
 # IP-007 technical spike reports
 
-IP-007 and Stage 04 are **COMPLETED AND APPROVED**. Stage 05 is **PENDING**. All six [architecture verification gates](../architecture/system-architecture.md#verification-gates) passed in their documented experiment environments. All experiments use synthetic endpoints, data and credentials. The spike image and Compose profile are separate from the backend runtime image.
+Stage 04 is **COMPLETED AND APPROVED** and IP-007 is **COMPLETED AND MERGED**. All six [architecture verification gates](../architecture/system-architecture.md#verification-gates) passed in their documented experiment environments. All experiments use synthetic endpoints, data and credentials. The spike image and Compose profile are separate from the backend runtime image.
 
 ## Approved CI evidence
 
