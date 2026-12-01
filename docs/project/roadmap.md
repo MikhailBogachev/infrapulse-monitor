@@ -10,7 +10,7 @@ Eight-week planning estimate for InfraPulse alone, not a delivery guarantee. Wee
 | 02 System Design | 1–2 | COMPLETED AND APPROVED. IP-005 delivers the approved architecture, ERD, API, queue semantics, threat model and ADRs. |
 | 03 UI/UX | 2 | COMPLETED AND APPROVED. The owner accepted the design documentation and local interactive HTML prototype in [IP-006 Final Acceptance](#ip-006-uiux-design). |
 | 04 Development Setup | 2 | COMPLETED AND APPROVED. Repository, locked dependencies, [GitHub Actions CI](decision-register.md#d-010), Compose, verified toolchain and [six mandatory technical spikes](../architecture/system-architecture.md#verification-gates) |
-| 05 Backend | 3–6 | IN PROGRESS (planning only). [Approved backend MVP plan](../development/backend-development-plan.md). Implementation NOT STARTED. |
+| 05 Backend | 3–6 | IN PROGRESS. [Approved backend MVP plan](../development/backend-development-plan.md). M1 — Application Foundation is IN PROGRESS. |
 | 06 Frontend | 4–6 | PENDING. Usable UI integrated with API. |
 | 07 QA | 6–7 | PENDING. Security, integration, end-to-end, load and retention evidence. |
 | 08 Deployment | 7–8 | PENDING. Safe demo, operational runbook and recovery verification within the approved release scope. |
@@ -46,9 +46,9 @@ Full WCAG 2.2 AA conformance remains unverified. Apply the [accessibility verifi
 
 Stage 04 is **COMPLETED AND APPROVED**. IP-007 is **COMPLETED AND MERGED**. [Final Owner Acceptance](decision-register.md#ip-007-verification) records the 2026-11-28 approval and verification results. The [setup guide](../development/setup.md) documents the development foundation.
 
-## Stage 05 backend planning
+## Stage 05 backend development
 
-Stage 05 is **IN PROGRESS** for planning. The owner approved the [Backend Development Plan](../development/backend-development-plan.md) and [BP-001–BP-010](decision-register.md#approved-stage-05-planning-decisions) on 2026-11-30. IP-008-P0 is **READY TO COMMIT** with final diff review, commit and merge pending. Backend implementation is **NOT STARTED** and IP-008–IP-020 are **PENDING**. IP-008 requires explicit owner authorization to implement.
+Stage 05 and M1 are **IN PROGRESS**. The owner approved the [Backend Development Plan](../development/backend-development-plan.md) and [BP-001–BP-010](decision-register.md#approved-stage-05-planning-decisions) on 2026-11-30 and authorized implementation of IP-008. IP-008-P0 is **COMPLETED AND MERGED**. [IP-008](../development/backend-development-plan.md#ip-008) is **READY FOR OWNER REVIEW** with [9/9 technical acceptance criteria and all five required CI jobs passing](../product/requirements-traceability-matrix.md#ip-008-acceptance-evidence) on the reviewed implementation. Final Owner Approval and merge are pending. IP-009–IP-020 are **PENDING**.
 
 Production egress enforcement and worker execution guard still require implementation and verification. Stage 06 integrates the frontend. Stage 07 verifies load, coverage and representative retention. Stage 08 and Stage 09 retain deployment and release gates.
 

@@ -15,7 +15,7 @@ from infrapulse.logging import configure_logging
 QUEUES = ("check", "notification", "control")
 DEAD_EXCHANGE = Exchange("infrapulse.dead", type="direct", durable=True)
 WORK_EXCHANGE = Exchange("infrapulse.work", type="direct", durable=True)
-settings = Settings.load()
+settings = Settings.load("broker")
 app = Celery("infrapulse", broker=settings.broker_url)
 log = structlog.get_logger()
 engine: Engine | None = None
@@ -86,6 +86,15 @@ def clear_ready(**kwargs: Any) -> None:
     ready_file.unlink(missing_ok=True)
 
 
+@signals.worker_init.connect
+def validate_worker_configuration(**kwargs: Any) -> None:
+    try:
+        settings.require("worker")
+    except RuntimeError as exc:
+        # Celery logs ordinary signal receiver exceptions and continues startup.
+        raise SystemExit(str(exc)) from None
+
+
 @signals.worker_process_init.connect
 def initialize_child(**kwargs: Any) -> None:
     global engine, sessions
@@ -103,7 +112,7 @@ def dispose_child(**kwargs: Any) -> None:
 def smoke_database(task: Task) -> None:
     if sessions is None:
         raise RuntimeError("Worker database sessions are unavailable")
-    with sessions() as session:
+    with sessions() as session, session.begin():
         session.execute(text("SELECT 1"))
     log.info("smoke_completed", task_id=task.request.id)
 
