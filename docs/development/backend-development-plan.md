@@ -92,7 +92,14 @@ Extend the existing typed settings, secret injection, async/sync factories, tran
 - Verify per-operation API and per-child worker resource lifecycle, rollback and cleanup, fresh DB migration, isolated fixtures and stable, sanitized error responses. Check secret redaction with synthetic markers and preserve existing smoke tests and CI.
 - Limit schema work to the foundation. Use module-owned migrations for subsequent business entities.
 
-See the [foundation guide](setup.md#backend-foundation) and [local evidence](../product/requirements-traceability-matrix.md#ip-008-local-evidence). Owner Review and required CI, including native Linux worker lifecycle evidence under BP-008, remain pending.
+Technical acceptance is **9/9 PASS** for the implementation reviewed in
+[PR #9](https://github.com/MikhailBogachev/infrapulse-monitor/pull/9). The
+[foundation guide](setup.md#backend-foundation) documents setup. The
+[acceptance evidence](../product/requirements-traceability-matrix.md#ip-008-acceptance-evidence)
+records all nine criteria, required CI, and the scope of native Linux database lifecycle
+verification under [BP-008](../project/decision-register.md#bp-008).
+Final Owner Approval and merge are pending. The final PR revision must satisfy
+[main branch protection](workflow.md#main-branch-protection).
 
 <a id="ip-009"></a>
 

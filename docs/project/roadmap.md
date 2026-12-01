@@ -48,7 +48,7 @@ Stage 04 is **COMPLETED AND APPROVED**. IP-007 is **COMPLETED AND MERGED**. [Fin
 
 ## Stage 05 backend development
 
-Stage 05 and M1 are **IN PROGRESS**. The owner approved the [Backend Development Plan](../development/backend-development-plan.md) and [BP-001–BP-010](decision-register.md#approved-stage-05-planning-decisions) on 2026-11-30 and authorized implementation of IP-008. IP-008-P0 is **COMPLETED AND MERGED**. [IP-008](../development/backend-development-plan.md#ip-008) is **READY FOR OWNER REVIEW** with required CI pending. IP-009–IP-020 are **PENDING**.
+Stage 05 and M1 are **IN PROGRESS**. The owner approved the [Backend Development Plan](../development/backend-development-plan.md) and [BP-001–BP-010](decision-register.md#approved-stage-05-planning-decisions) on 2026-11-30 and authorized implementation of IP-008. IP-008-P0 is **COMPLETED AND MERGED**. [IP-008](../development/backend-development-plan.md#ip-008) is **READY FOR OWNER REVIEW** with [9/9 technical acceptance criteria and all five required CI jobs passing](../product/requirements-traceability-matrix.md#ip-008-acceptance-evidence) on the reviewed implementation. Final Owner Approval and merge are pending. IP-009–IP-020 are **PENDING**.
 
 Production egress enforcement and worker execution guard still require implementation and verification. Stage 06 integrates the frontend. Stage 07 verifies load, coverage and representative retention. Stage 08 and Stage 09 retain deployment and release gates.
 
