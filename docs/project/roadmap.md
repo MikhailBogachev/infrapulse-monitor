@@ -12,7 +12,7 @@ Eight-week planning estimate for InfraPulse alone, not a delivery guarantee. Wee
 | 04 Development Setup | 2 | COMPLETED AND APPROVED. Repository, locked dependencies, [GitHub Actions CI](decision-register.md#d-010), Compose, verified toolchain and [six mandatory technical spikes](../architecture/system-architecture.md#verification-gates) |
 | 05 Backend | 3–6 | IN PROGRESS. [Approved backend MVP plan](../development/backend-development-plan.md). M1 — Application Foundation is IN PROGRESS. |
 | 06 Frontend | 4–6 | PENDING. Usable UI integrated with API. |
-| 07 QA | 6–7 | PENDING. Security, integration, end-to-end, load and retention evidence. |
+| 07 Testing & Quality Assurance | 6–7 | PENDING. Security, integration, end-to-end, load, retention and [Argon2id Reference Host Verification](#stage-07-argon2id). |
 | 08 Deployment | 7–8 | PENDING. Safe demo, operational runbook and recovery verification within the approved release scope. |
 | 09 Release | 8 | PENDING. Release notes, README, screenshots, architecture and tagged release. |
 
@@ -48,9 +48,15 @@ Stage 04 is **COMPLETED AND APPROVED**. IP-007 is **COMPLETED AND MERGED**. [Fin
 
 ## Stage 05 backend development
 
-Stage 05 and M1 are **IN PROGRESS**. The owner approved the [Backend Development Plan](../development/backend-development-plan.md) and [BP-001–BP-010](decision-register.md#approved-stage-05-planning-decisions) on 2026-11-30 and authorized implementation of IP-008. IP-008-P0 is **COMPLETED AND MERGED**. [IP-008](../development/backend-development-plan.md#ip-008) is **READY FOR OWNER REVIEW** with [9/9 technical acceptance criteria and all five required CI jobs passing](../product/requirements-traceability-matrix.md#ip-008-acceptance-evidence) on the reviewed implementation. Final Owner Approval and merge are pending. IP-009–IP-020 are **PENDING**.
+Stage 05 and M1 are **IN PROGRESS**. The owner approved the [Backend Development Plan](../development/backend-development-plan.md) and [BP-001–BP-010](decision-register.md#approved-stage-05-planning-decisions) on 2026-11-30 and authorized implementation of IP-008. IP-008-P0 is **COMPLETED AND MERGED**. [IP-008](../development/backend-development-plan.md#ip-008) is **COMPLETED AND MERGED** in PR #9 with [9/9 technical acceptance criteria and all five required CI jobs passing](../product/requirements-traceability-matrix.md#ip-008-acceptance-evidence) on the reviewed implementation. [IP-009](../development/backend-development-plan.md#ip-009) is **IN PROGRESS**. The [owner accepted the IP-009 technical corrections](decision-register.md#ip-009-owner-decisions). Final diff review is pending. IP-010–IP-020 are **PENDING**.
 
 Production egress enforcement and worker execution guard still require implementation and verification. Stage 06 integrates the frontend. Stage 07 verifies load, coverage and representative retention. Stage 08 and Stage 09 retain deployment and release gates.
+
+<a id="stage-07-argon2id"></a>
+
+## Stage 07 — Argon2id Reference Host Verification
+
+**PENDING.** Measure Argon2id hashing and password verification latency and memory use on the reference Linux host with the [approved IP-009 settings](../development/backend-development-plan.md#ip-009-authentication-settings). Record the results against the [IP-009 evidence](../product/requirements-traceability-matrix.md#ip-009-implementation-evidence). The [owner approved this handoff](decision-register.md#ip-009-owner-decisions) on 2026-12-13.
 
 ## Release gates
 

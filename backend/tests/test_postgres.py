@@ -1,12 +1,8 @@
 import asyncio
-import os
-import shutil
 import subprocess
 import sys
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Annotated
-from uuid import uuid4
 
 import pytest
 from alembic.config import Config
@@ -20,46 +16,9 @@ from infrapulse.database import SCHEMA_HEAD, make_async_sessions, make_sync_sess
 from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
-from testcontainers.postgres import PostgresContainer
 
 pytestmark = pytest.mark.integration
 ROOT = Path(__file__).resolve().parents[2]
-
-
-@pytest.fixture(scope="module")
-def postgres() -> Iterator[Settings]:
-    if not shutil.which("docker"):
-        pytest.skip("Docker CLI unavailable")
-    user = f"fixture_{uuid4().hex}"
-    password = "synthetic-fixture"
-    with PostgresContainer(
-        "postgres:17.9-bookworm",
-        username=user,
-        password=password,
-        dbname="infrapulse",
-    ).with_bind_ports(5432, ("127.0.0.1", None)) as container:
-        host = container.get_container_host_ip()
-        assert host in {"127.0.0.1", "localhost"}
-        settings = Settings(
-            _secrets_dir=None,
-            environment="testing",
-            db_host=f"{host}:{container.get_exposed_port(5432)}",
-            db_user=user,
-            db_password=SecretStr(password),
-        )
-        engine, sessions = make_sync_sessions(settings)
-        try:
-            with sessions.begin() as session:
-                assert session.execute(text("SELECT current_database(), current_user")).one() == (
-                    "infrapulse",
-                    user,
-                )
-                assert session.scalar(text("SELECT to_regclass('public.alembic_version')")) is None
-                session.execute(text("CREATE ROLE infrapulse_app NOLOGIN"))
-                session.execute(text("CREATE TABLE test_transactions (id integer PRIMARY KEY)"))
-        finally:
-            engine.dispose()
-        yield settings
 
 
 def test_postgres_sessions(postgres: Settings) -> None:
@@ -185,23 +144,6 @@ def test_async_session_rolls_back_and_releases_connection_on_cancellation(
     asyncio.run(check())
 
 
-@pytest.fixture
-def database_env(postgres: Settings) -> dict[str, str]:
-    password = postgres.db_password
-    assert password is not None
-    env = {
-        key: value for key, value in os.environ.items() if not key.upper().startswith("INFRAPULSE_")
-    }
-    env.update(
-        INFRAPULSE_DB_HOST=postgres.db_host,
-        INFRAPULSE_DB_USER=postgres.db_user,
-        INFRAPULSE_DB_PASSWORD=password.get_secret_value(),
-        INFRAPULSE_ENVIRONMENT="testing",
-    )
-
-    return env
-
-
 def test_alembic_upgrade_and_repeat_use_existing_single_head(
     postgres: Settings, database_env: dict[str, str]
 ) -> None:
@@ -223,6 +165,8 @@ def test_alembic_upgrade_and_repeat_use_existing_single_head(
         assert result.returncode == 0, result.stderr
         return result.stdout
 
+    alembic("upgrade", "0001_foundation")
+    assert "0001_foundation" in alembic("current")
     for _ in range(2):
         alembic("upgrade", "head")
         assert SCHEMA_HEAD in alembic("current")
@@ -235,10 +179,18 @@ def test_alembic_upgrade_and_repeat_use_existing_single_head(
                 ]
         finally:
             engine.dispose()
+    alembic("downgrade", "0001_foundation")
+    assert "0001_foundation" in alembic("current")
+    alembic("upgrade", "head")
+    assert SCHEMA_HEAD in alembic("current")
 
 
-def test_api_dependency_rolls_back_on_error_and_releases_session(postgres: Settings) -> None:
-    app = create_app(postgres.model_copy(update={"redis_password": SecretStr("unused-fixture")}))
+def test_api_dependency_rolls_back_on_error_and_releases_session(
+    postgres: Settings, auth_config: dict[str, str | SecretStr]
+) -> None:
+    app = create_app(
+        postgres.model_copy(update={"redis_password": SecretStr("unused-fixture"), **auth_config})
+    )
     router = create_router()
 
     @router.post("/fixture/{fail}")

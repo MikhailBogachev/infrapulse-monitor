@@ -10,8 +10,9 @@
 | Backend Development Plan and BP-001–BP-010 | APPROVED · 2026-11-30 |
 | Stage 05 and M1 — Application Foundation | IN PROGRESS |
 | IP-008-P0 | COMPLETED AND MERGED |
-| IP-008 | READY FOR OWNER REVIEW |
-| IP-009–IP-020 | PENDING |
+| IP-008 | COMPLETED AND MERGED · PR #9 |
+| IP-009 | IN PROGRESS |
+| IP-010–IP-020 | PENDING |
 | Stage 06–09 | PENDING |
 
 This plan defines the order, acceptance and evidence for Stage 05. The [PRD](../product/prd.md), [SRS](../product/srs.md), [business rules](../product/business-rules.md), [acceptance criteria](../product/acceptance-criteria.md), [backlog](../product/product-backlog.md) and [system design](../architecture/system-architecture.md) govern the implementation. See [Stage 04 setup](setup.md), the [six accepted experiments](technical-spikes.md) and [IP-007 Final Owner Acceptance](../project/decision-register.md#ip-007-verification) for the verified starting point.
@@ -98,18 +99,21 @@ Technical acceptance is **9/9 PASS** for the implementation reviewed in
 [acceptance evidence](../product/requirements-traceability-matrix.md#ip-008-acceptance-evidence)
 records all nine criteria, required CI, and the scope of native Linux database lifecycle
 verification under [BP-008](../project/decision-register.md#bp-008).
-Final Owner Approval and merge are pending. The final PR revision must satisfy
-[main branch protection](workflow.md#main-branch-protection).
+IP-008 received Owner Approval and merged in PR #9.
 
 <a id="ip-009"></a>
 
 ### IP-009 — Authentication & Session Management
+
+The [owner accepted the technical corrections](../project/decision-register.md#ip-009-owner-decisions) on 2026-12-13. IP-009 remains IN PROGRESS pending final diff review, commit, PR, mandatory CI and an owner-approved merge. See [approved settings and Stage 07 verification](#ip-009-authentication-settings).
 
 Use the [approved identity and session design](../architecture/security-design.md#identity-and-sessions) for protected local bootstrap, registration policy, Argon2id, JWT, refresh, reuse detection, logout, cookies, CSRF and authentication rate limits. Add only the minimum account, workspace and ownership schema needed for atomic bootstrap and signup.
 
 - Concurrent bootstrap produces one initial Owner and workspace and permanently closes bootstrap after commit. Test rollback, closed-by-default/explicitly enabled signup, DB-enforced normalized email uniqueness and generic credential errors.
 - Verify 15-minute access JWTs, seven-day refresh expiry per issuance, rotation, concurrent reuse and logout. Revocation takes effect on subsequent authorization via the current family/user check; work already authorized may finish under its business transaction.
 - Verify exact origin, JSON and CSRF header enforcement, host-only HttpOnly and SameSite=Strict cookie with Secure on HTTPS and correct path, no-store responses, bounded rate limits and dependency failures, and redaction of credentials and tokens. Use the existing Redis policy and logout fallback in Security Design.
+
+See the [authentication operator guide](setup.md#authentication-and-session-management) for settings, session behavior and verification, and the [IP-009 evidence](../product/requirements-traceability-matrix.md#ip-009-implementation-evidence) for the applicable requirements and remaining checks. Migration `0002_authentication` extends the foundation. The protected dependency is exercised by integration fixtures until IP-010 supplies live protected routes.
 
 <a id="ip-010"></a>
 
@@ -315,9 +319,16 @@ IP-009/010 address identity, secret handling and tenant isolation (R-11, R-14, R
 
 Use existing decisions for the local operator bootstrap, refresh family locking and reuse, authentication rate defaults, positive integer thresholds, policy drain/version/verification, hourly retention maintenance and page size 50/100. The initial publisher budget is five attempts with jittered delays of 1, 2, 4 and 8 seconds and quarantine on exhaustion. Notification retry uses up to three attempts in ten minutes with 10s then 60s plus jitter and an initial 10s provider deadline. The initial control tick is one second and the manual queue deadline is two minutes. See [Security Design](../architecture/security-design.md), [Backend Design](../architecture/backend-design.md) and [API Design](../architecture/api-design.md).
 
+### IP-009 authentication settings
+
+**Approved implementation.** On [2026-12-13](../project/decision-register.md#ip-009-owner-decisions), the owner approved Argon2id with 65,536 KiB of memory, two passes, one lane and at most two concurrent hashes per API process. The approved IPv6 rate-limit source prefix is /64.
+
+**Deferred verification.** [Stage 07 — Argon2id Reference Host Verification](../project/roadmap.md#stage-07-argon2id) will measure hashing and password verification latency and the per-process memory budget on the reference Linux host. The [local measurements](setup.md#authentication-and-session-management) are preliminary.
+
+### Open parameters
+
 | Open parameter | Task | Existing constraint | Owner Approval | Latest decision point |
 |---|---|---|---|---|
-| Argon2id cost on reference host and trusted IPv6 source-prefix size | IP-009 | Bounded credentials path, approved rate lanes and trusted proxy identity | No for tuning within design | Before auth implementation and its fixtures |
 | Monitor name and URL representation limits | IP-011 | Approved required fields and URL policy; positive threshold representation with no added product bounds | Required if adding a user-visible product restriction beyond the approved contract | Before schema/API validators |
 | Relay claim duration, reconciliation age and batch size | IP-012 | Use approved publication budget, deadline, bounded transactions and durable recovery | No for operational tuning | Before recovery tests |
 | Header resource and DNS preparation budgets | IP-013 | Header-only probe with no body download, separate bounded DNS preparation and configured target deadline | No within approved phase model | Before transport tests |
@@ -330,7 +341,7 @@ Escalate any change to approved product behavior or architecture to the owner. L
 
 ## Implementation workflow
 
-Use the [development workflow](workflow.md) and AGENTS.md. For each task use one primary prompt with its scope, dependencies, evidence and handoff. Implement and self-validate, fix in-scope defects and submit the final diff for Owner Review. Proceed to commit, PR and merge only under the approved GitHub Flow and required CI. Resolve material blockers before delivery. The owner controls the start of each task.
+Use the [development workflow](workflow.md) and AGENTS.md. For each task use one primary prompt with its scope, dependencies, evidence and handoff. Implement and self-validate, fix in-scope defects and report the reviewed diff with walkthrough candidates. The owner selects the learning scope before the Implementation Walkthrough and Owner Review. Proceed to commit, PR and merge only under the approved GitHub Flow and required CI. Resolve material blockers before delivery. The owner controls the start of each task.
 
 ## Stage entry and exit criteria
 

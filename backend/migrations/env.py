@@ -1,4 +1,5 @@
 from alembic import context
+from infrapulse.auth import models  # noqa: F401
 from infrapulse.config import Settings
 from infrapulse.database import Base
 from sqlalchemy import create_engine, pool, text

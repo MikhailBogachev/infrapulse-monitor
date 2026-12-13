@@ -8,7 +8,7 @@ Repository documentation is the primary source of project context. Before work, 
 - Stage 02 — System Design is COMPLETED AND APPROVED.
 - Stage 03 — UI/UX is COMPLETED AND APPROVED.
 - Stage 04 — Development Setup is COMPLETED AND APPROVED.
-- Stage 05 — Backend is IN PROGRESS (planning only). [Backend Development Plan](docs/development/backend-development-plan.md) is APPROVED. Backend implementation is NOT STARTED.
+- Stage 05 — Backend and M1 — Application Foundation are IN PROGRESS. The [Backend Development Plan](docs/development/backend-development-plan.md) is APPROVED.
 - IP-000 — Project Context Initialization is accepted.
 - IP-001 — Project Initialization Baseline Corrections is complete and merged.
 - IP-002 — Product Discovery Decision Review is approved.
@@ -17,7 +17,8 @@ Repository documentation is the primary source of project context. Before work, 
 - IP-005 — System Design and Architecture is COMPLETED AND APPROVED.
 - IP-006 — UI/UX Design is COMPLETED AND APPROVED.
 - IP-007 — Development Environment Setup is COMPLETED AND MERGED. See [IP-007 Final Owner Acceptance](docs/project/decision-register.md#ip-007-verification).
-- Stage 04 provides the development foundation. Stage 05 planning was approved on 2026-11-30. Explicit owner authorization is required before IP-008 implementation.
+- IP-008 — Backend Foundation & Persistence is COMPLETED AND MERGED in PR #9.
+- IP-009 — Authentication & Session Management is IN PROGRESS. The owner controls the start of each subsequent task.
 
 ## Product requirements
 
@@ -35,7 +36,7 @@ Repository documentation is the primary source of project context. Before work, 
 
 ## Lean Development workflow
 
-Task → Implementation → Self-validation → Owner Review → Commit → Pull Request → Merge.
+Follow the approved [development workflow](docs/development/workflow.md#lean-development-workflow) from task preparation through merge and synchronization, including the owner-selected Implementation Walkthrough.
 
 - Deliver one complete outcome per task. In the same session, validate the result and fix in-scope defects. Group small corrections in the original task.
 - Revisit accepted areas when evidence points to regression. Use independent review as needed for material architectural, security-sensitive or release-critical changes.

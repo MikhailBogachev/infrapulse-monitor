@@ -6,16 +6,11 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from infrapulse.api import create_app
 from infrapulse.config import Settings
-from pydantic import SecretStr
 
 
-def test_liveness_is_independent_of_dependencies() -> None:
-    settings = Settings(
-        db_host="127.0.0.1:1",
-        redis_host="127.0.0.1",
-        db_password=SecretStr("synthetic-db"),
-        redis_password=SecretStr("synthetic-cache"),
-        readiness_timeout=0.3,
+def test_liveness_is_independent_of_dependencies(api_settings: Settings) -> None:
+    settings = api_settings.model_copy(
+        update={"db_host": "127.0.0.1:1", "redis_host": "127.0.0.1:1", "readiness_timeout": 0.3}
     )
     app = create_app(settings)
 
