@@ -14,7 +14,6 @@ from infrapulse.config import Settings
 from infrapulse.logging import configure_logging
 from pydantic import BaseModel, ConfigDict
 from structlog.contextvars import get_contextvars
-from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 
 class Payload(BaseModel):
@@ -191,10 +190,7 @@ def test_forwarded_headers_are_used_only_for_configured_proxy(
     peer: str, expected: str, api_settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("INFRAPULSE_TRUSTED_PROXY", "10.2.0.3")
-    config = Settings(
-        db_password=api_settings.db_password,
-        redis_password=api_settings.redis_password,
-    )
+    config = Settings(**api_settings.model_dump(exclude={"trusted_proxy"}))
     app = create_app(config)
     router = create_router()
 
@@ -206,8 +202,7 @@ def test_forwarded_headers_are_used_only_for_configured_proxy(
     app.include_router(router)
 
     async def check() -> None:
-        middleware = ProxyHeadersMiddleware(app, trusted_hosts=str(config.trusted_proxy))
-        transport = ASGITransport(app=middleware, client=(peer, 12345))
+        transport = ASGITransport(app=app, client=(peer, 12345))
         async with AsyncClient(transport=transport, base_url="http://fixture") as client:
             response = await client.get("/api/v1/peer", headers={"X-Forwarded-For": "198.51.100.4"})
             assert response.json() == expected

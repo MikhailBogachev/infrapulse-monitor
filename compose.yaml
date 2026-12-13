@@ -30,7 +30,10 @@ services:
       dockerfile: frontend/Dockerfile
     ports:
       - "127.0.0.1:${INFRAPULSE_PORT:-8080}:8080"
-    networks: [edge, ingress]
+    networks:
+      edge:
+      ingress:
+        ipv4_address: ${INFRAPULSE_INGRESS_PROXY_IP:-172.29.240.2}
     stop_signal: SIGQUIT
     stop_grace_period: 15s
     depends_on:
@@ -47,7 +50,13 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     networks: [ingress, control]
-    secrets: [infrapulse_db_password, infrapulse_redis_password]
+    environment:
+      INFRAPULSE_ENVIRONMENT: ${INFRAPULSE_ENVIRONMENT:-development}
+      INFRAPULSE_PUBLIC_ORIGIN: ${INFRAPULSE_PUBLIC_ORIGIN:-http://127.0.0.1:${INFRAPULSE_PORT:-8080}}
+      INFRAPULSE_REGISTRATION_ENABLED: ${INFRAPULSE_REGISTRATION_ENABLED:-false}
+      INFRAPULSE_TRUSTED_PROXY: ${INFRAPULSE_INGRESS_PROXY_IP:-172.29.240.2}
+    secrets:
+      [infrapulse_db_password, infrapulse_redis_password, infrapulse_jwt_keyring, infrapulse_refresh_key]
     volumes: [execution-locks:/locks]
     depends_on:
       migrate: {condition: service_completed_successfully}
@@ -159,7 +168,12 @@ services:
 
 networks:
   edge:
-  ingress: {internal: true}
+  ingress:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${INFRAPULSE_INGRESS_SUBNET:-172.29.240.0/28}
+          ip_range: ${INFRAPULSE_INGRESS_DYNAMIC_RANGE:-172.29.240.8/29}
   control: {internal: true}
 
 volumes:
@@ -180,3 +194,7 @@ secrets:
     file: ${INFRAPULSE_SECRETS_DIR:-./.secrets}/infrapulse_broker_password
   infrapulse_redis_password:
     file: ${INFRAPULSE_SECRETS_DIR:-./.secrets}/infrapulse_redis_password
+  infrapulse_jwt_keyring:
+    file: ${INFRAPULSE_SECRETS_DIR:-./.secrets}/infrapulse_jwt_keyring
+  infrapulse_refresh_key:
+    file: ${INFRAPULSE_SECRETS_DIR:-./.secrets}/infrapulse_refresh_key

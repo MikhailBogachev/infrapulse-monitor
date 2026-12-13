@@ -17,11 +17,11 @@ Open-source, self-hosted infrastructure and API monitoring platform with a web i
 - IP-005 — System Design and Architecture is COMPLETED AND APPROVED.
 - IP-006 — UI/UX Design is COMPLETED AND APPROVED.
 - IP-007 — Development Environment Setup is COMPLETED AND MERGED. See [IP-007 Final Owner Acceptance](docs/project/decision-register.md#ip-007-verification).
-- IP-008-P0 — Backend Development Planning is COMPLETED AND MERGED. [IP-008 — Backend Foundation & Persistence](docs/development/backend-development-plan.md#ip-008) is READY FOR OWNER REVIEW.
+- IP-008-P0 — Backend Development Planning is COMPLETED AND MERGED. [IP-008 — Backend Foundation & Persistence](docs/development/backend-development-plan.md#ip-008) is COMPLETED AND MERGED in PR #9. [IP-009 — Authentication & Session Management](docs/development/backend-development-plan.md#ip-009) is IN PROGRESS.
 
 ## Development setup
 
-Run `make install` and `make up`, then open <http://127.0.0.1:8080/>. See the [setup guide](docs/development/setup.md) and [Stage 04 spike reports](docs/development/technical-spikes.md).
+Run `make install` and `make up`, then open <http://127.0.0.1:8080/>. See the [setup guide](docs/development/setup.md) and [Stage 04 spike reports](docs/development/technical-spikes.md). Initialize the first owner using the [operator bootstrap procedure](docs/development/setup.md#authentication-and-session-management).
 
 ## Project documentation
 - [Project Charter](docs/project/charter.md)

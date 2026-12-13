@@ -80,20 +80,20 @@ injected credentials.
 
 | Process | Required secret variables |
 |---|---|
-| API (`python -m infrapulse`) | `INFRAPULSE_DB_PASSWORD`, `INFRAPULSE_REDIS_PASSWORD` |
+| API (`python -m infrapulse`) | `INFRAPULSE_DB_PASSWORD`, `INFRAPULSE_REDIS_PASSWORD`, `INFRAPULSE_JWT_KEYRING`, `INFRAPULSE_REFRESH_KEY` |
 | Celery worker and scheduler supervisor | `INFRAPULSE_DB_PASSWORD`, `INFRAPULSE_BROKER_PASSWORD` |
 | Beat, smoke publisher and queue declaration | `INFRAPULSE_BROKER_PASSWORD` |
-| Alembic | `INFRAPULSE_DB_PASSWORD` for the migration user |
+| Alembic and operator bootstrap | `INFRAPULSE_DB_PASSWORD` for the migration user |
 
 Set `INFRAPULSE_DB_HOST`, `INFRAPULSE_DB_USER`, `INFRAPULSE_BROKER_HOST`,
 `INFRAPULSE_BROKER_USER` and `INFRAPULSE_REDIS_HOST` to override Compose service defaults.
-The PostgreSQL host accepts an optional port. The migration service supplies its own DB role
+The PostgreSQL and Redis hosts accept an optional port. The migration service supplies its own DB role
 and mounts the migration password under the DB password filename. `INFRAPULSE_LOG_LEVEL`
 defaults to `INFO`. `INFRAPULSE_READINESS_TIMEOUT` defaults to a two-second combined
 PostgreSQL/schema/Redis budget. Liveness is independent of these dependencies. Forwarded
 headers are ignored by default. For a deployment with a known Nginx address, set
 `INFRAPULSE_TRUSTED_PROXY` to that exact peer IP in the API process. The proxy must overwrite
-forwarded metadata. The default Compose topology requires no trusted-peer setting.
+forwarded metadata. Compose pins Nginx to one address on the existing internal ingress network. For concurrent or conflicting local projects, choose a distinct `INFRAPULSE_INGRESS_SUBNET`, an `INFRAPULSE_INGRESS_DYNAMIC_RANGE` within it and an `INFRAPULSE_INGRESS_PROXY_IP` outside the dynamic range.
 
 FastAPI lifespan owns the async engine and Redis client. Inject `database_session` from
 `infrapulse.api` for operation-local API sessions. Each Celery prefork child initializes a sync
@@ -111,7 +111,7 @@ native UUID columns where the database design specifies them.
 credentials and endpoint of the intended provisioned database. Revisions use the shared
 `infrapulse.database.Base.metadata`. Give CHECK constraints explicit local names. Preserve
 merged revisions and update the readiness revision when adding a module-owned schema
-revision. The current head is `0001_foundation`.
+revision. The current head is `0002_authentication`.
 
 Compose versioned routers through `infrapulse.api.v1`. The existing internal OpenAPI
 document at `/openapi.json` describes the Problem Details models. Use `ApplicationError`
@@ -130,6 +130,44 @@ For isolated Compose validation, use a unique project name, port and secret dire
 shown above, then run `make config up` and `make migrate smoke browser-container`. Required
 CI runs the integration suite and Compose checks on native Linux. See the
 [IP-008 evidence](../product/requirements-traceability-matrix.md#ip-008-local-evidence).
+
+## Authentication and session management
+
+Run `make secrets` before rebuilding an existing installation. It only creates missing development credentials. Use the same secret directory and Compose project for upgrades. Run `make up` for a fresh local stack. For an existing Compose installation, stop the stack with `docker compose down` during a maintenance window, then run `make up` to recreate the ingress network and apply migrations. Keep the existing volumes and secret directory. Alembic applies `0002_authentication` after `0001_foundation`. An empty installation can downgrade to `0001_foundation` with writers stopped. The migration refuses downgrade after bootstrap or if any accounts exist.
+
+Create the first Owner from a trusted terminal after the migration completes.
+
+```bash
+docker compose run --rm --no-deps migrate python -m infrapulse.auth.bootstrap --email operator@example.com
+```
+
+The command prompts for and confirms the password without echo. For automation, pass one password line from a private input stream using `-T` on Compose and `--password-stdin` on the command. Operator access to the migration service authorizes this command. The API database role has read-only access to the bootstrap marker. The initial account, owned workspace and permanent bootstrap marker commit together.
+
+Set `INFRAPULSE_REGISTRATION_ENABLED=true` through operator-managed configuration and apply it to every API replica to allow signup after bootstrap. The default is `false`. Set `INFRAPULSE_PUBLIC_ORIGIN` to the canonical browser origin, with a non-default port if used. Compose defaults to `http://127.0.0.1:8080` or the configured development port. HTTP is allowed for development or testing on loopback. Production requires `INFRAPULSE_ENVIRONMENT=production`, an HTTPS public origin, TLS termination at Nginx and the normal production forwarding and HSTS policy.
+
+Mount distinct API-only files `infrapulse_jwt_keyring` and `infrapulse_refresh_key`. The keyring JSON has an `active` key ID and a `keys` mapping from IDs to base64url strings. Each key uses at least 32 cryptographically random bytes encoded without padding. The refresh digest key is a separate base64url string of at least 32 random bytes. Back up these files separately from the database. For JWT rotation, distribute the new key to all verifiers before activating it, retain the previous key for at least 15 minutes plus five seconds after the last issuance, and then remove it. Refresh digest rotation requires an operator maintenance window. Stop the API replicas, revoke the existing families in PostgreSQL under the migration role with `revoke_reason = 'key_rotation'`, replace the refresh key on every replica and restart. Existing sessions then require sign-in. Restore preserves the bootstrap marker and needs keys matching the supported session state.
+
+| Endpoint | Success |
+|---|---|
+| GET `/api/v1/auth/registration` | 200 and `{enabled}` |
+| POST `/api/v1/auth/register` | 201 and `Account` with `id`, `email` and `created_at`; proceed to sign-in |
+| POST `/api/v1/auth/login` | 200 and `Access` with `access_token`, `token_type` and `expires_in`, plus refresh cookie |
+| POST `/api/v1/auth/refresh` | 200 and `Access` with a rotated refresh cookie |
+| POST `/api/v1/auth/logout` | 204 with session revocation when recognized and cookie removal |
+
+Send all auth POSTs with exact `Origin`, `Content-Type: application/json` and `X-CSRF-Protection: 1`. Send an empty JSON object for refresh and logout. The host-only `infrapulse_refresh` cookie is HttpOnly, SameSite=Strict and scoped to `/api/v1/auth`. HTTPS adds Secure, including on removal. Auth responses use `Cache-Control: no-store`. Keep access credentials in browser memory and send them as Bearer authorization on protected routes.
+
+The API issues HS256 access JWTs with `kid`, installation origin as issuer, `infrapulse-api` audience, account and family IDs, `iat`, `exp` and `jti`. Access expires after 900 seconds, with a five-second allowance for future issue times. Each protected call checks the current account and active family in PostgreSQL. Logout or recognized reuse immediately blocks later authorizations with all JWTs in that family. Already authorized work may finish. Opaque refresh tokens have 256 bits of randomness and PostgreSQL stores HMAC-SHA-256 digests and generation evidence. Each issuance expires seven days later. The family has a sliding renewal window with no separate absolute deadline in this policy. Competing refreshes serialize under the family row lock. Replaying a recognized unexpired predecessor, including after a lost response, revokes that family. Re-authenticate after reuse. Spending evidence is kept for future retention maintenance.
+
+Auth transactions use transaction-local PostgreSQL limits of 650 ms per lock wait and 950 ms per statement. A 1.25 s application deadline covers checkout through commit. Login and enabled registration use at most two transactions, leaving 2.5 s of the Nginx 5 s read timeout for Redis (2 s by default), hashing and other work. Under overload the edge may time out first. An ambiguous commit can still have taken effect. Never automatically replay login or refresh.
+
+Nginx enforces the 16 KiB auth body limit with a 413 Problem Details response. It maps local 502 and 504 failures to 503 `dependency_unavailable` and passes API problems through. Edge errors include no-store, CSP and nosniff. The internal logout limiter also returns Retry-After on 429.
+
+Email validation uses local syntax checks, trims surrounding whitespace, case-folds and normalizes international domains to ASCII. Provider alias characters are preserved. Registration and bootstrap accept 12–128 password characters. Argon2id uses 64 MiB, two passes and one lane per hash, with at most two hashes running simultaneously per API process outside the event loop. This allows about 128 MiB of concurrent Argon2 allocation per process and minimizes lane contention. A 20-iteration sequential sample on the local macOS arm64 host measured median hash/verify times of 52.5/52.6 ms and p95 of 58.7/56.6 ms. These preliminary measurements do not establish production performance. The [owner approved the settings](../project/decision-register.md#ip-009-owner-decisions) and assigned [Argon2id Reference Host Verification](../project/roadmap.md#stage-07-argon2id) to Stage 07. Reference Linux measurements and replica budget verification remain open.
+
+[Security Design](../architecture/security-design.md#rate-limiting-and-secrets) defines the Redis token bucket rates and bursts. IPv4 uses the mapped or native address; IPv6 uses a /64 to group temporary addresses on one subnet while preserving independence across subnets. Redis outages produce bounded 503 errors. Nginx forwards logout to an internal fallback only when the trusted API cannot reach Redis. This fallback uses a separate Nginx per-address limit of one request per second with five excess requests permitted, then the same PostgreSQL revocation. Forwarding and fallback headers are overwritten at Nginx and trusted only for its configured peer address.
+
+For verification, run `uv run --locked pytest backend/tests/test_auth_security.py` and `make test-integration`. On a fresh disposable Compose project with signup explicitly enabled, run `uv run --locked python scripts/auth_smoke.py --project <project> --origin <loopback-origin>`. This smoke initializes the project, creates synthetic accounts and stops and restarts its Redis container. Add `--upstream-outage` to pause, resume, stop and restart the disposable API and verify both proxy failure paths. For an isolated HTTPS binding, pass its trusted test CA via `--ca`. The protected-user dependency is exercised through a test-only route. Browser sign-in and cross-tab coordination, representative NAT traffic, and production TLS and deployment verification belong to subsequent stages.
 
 ## CI
 

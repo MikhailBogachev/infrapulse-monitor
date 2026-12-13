@@ -162,3 +162,18 @@ The owner approved the [Backend Development Plan](../development/backend-develop
 | <a id="bp-008"></a> BP-008 | Native Linux Verification | APPROVED | Verify egress, worker lifecycle and process isolation on native Linux. Keep macOS/Docker Desktop for local development and GitHub Actions as the required gate. Separate VM/VPS availability is unconfirmed. |
 | <a id="bp-009"></a> BP-009 | Lean Codex Workflow | APPROVED | Use one primary prompt per task, with in-scope implementation, verification and fixes in the same session. Iterate for material defects, blockers or decisions. |
 | <a id="bp-010"></a> BP-010 | Backend Development Plan Documentation | APPROVED | Record and reconcile the plan before IP-008 implementation. |
+
+## IP-009 owner decisions
+
+On **2026-12-13**, the owner reviewed the IP-009 Review Corrections report and recorded the following decisions for [Authentication & Session Management](../development/backend-development-plan.md#ip-009).
+
+| Item | Status | Decision |
+|---|---|---|
+| RV-009-01–RV-009-05 | ACCEPTED | The owner accepted all five technical corrections. |
+| Local backend regression | ACCEPTED | [80/80 tests passed](../product/requirements-traceability-matrix.md#ip-009-implementation-evidence) in the Review Corrections run, including 55 unit and 25 integration tests. |
+| Argon2id | APPROVED | Use `memory_cost = 65536` KiB, `time_cost = 2`, `parallelism = 1` and `CapacityLimiter(2)` per API process. |
+| IPv6 rate limiting | APPROVED | Use a /64 source prefix for IPv6 rate limits. |
+| Argon2id Reference Host Verification | DEFERRED TO STAGE 07 | The owner approved moving verification on the reference Linux host to [Stage 07 — Testing & Quality Assurance](roadmap.md#stage-07-argon2id). The [macOS arm64 measurements](../development/setup.md#authentication-and-session-management) are preliminary and do not establish production performance. |
+| Implementation Walkthrough | PAUSED | The owner paused the walkthrough. It does not block IP-009 closure. |
+
+IP-009 remains **IN PROGRESS**. The [development workflow](../development/workflow.md#lean-development-workflow) still requires final diff review, commit, pull request and mandatory CI. Merge awaits explicit owner approval.

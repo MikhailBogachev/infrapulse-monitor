@@ -1,6 +1,7 @@
 from uuid import uuid4
 
 import structlog
+from starlette.datastructures import MutableHeaders
 from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from structlog.contextvars import bind_contextvars, reset_contextvars
@@ -29,7 +30,11 @@ class RequestCorrelation:
         async def capture_response(message: Message) -> None:
             nonlocal status
             if message["type"] == "http.response.start":
-                status = message["status"]
+                status = int(message["status"])
+                if scope["path"].startswith("/api/v1/auth/") or getattr(
+                    request.state, "no_store", False
+                ):
+                    MutableHeaders(scope=message)["Cache-Control"] = "no-store"
             await send(message)
 
         try:

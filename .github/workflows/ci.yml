@@ -74,7 +74,12 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: make install config test-integration
       - run: make up
+        env:
+          INFRAPULSE_REGISTRATION_ENABLED: "true"
       - run: make smoke browser-container
+      - run: uv run --locked python scripts/auth_smoke.py --project "$COMPOSE_PROJECT_NAME" --origin http://127.0.0.1:8080
+        env:
+          INFRAPULSE_REGISTRATION_ENABLED: "true"
       - run: make spike-runner
       - run: docker compose -f compose.yaml -f spikes/compose.yaml --profile spike run --rm --no-deps -T spike python /spikes/stack.py
       - name: Run mandatory compatibility spikes

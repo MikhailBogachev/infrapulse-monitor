@@ -10,24 +10,34 @@ from pydantic import SecretStr
 @pytest.mark.parametrize(
     ("role", "credentials"),
     [
-        ("api", ("DB", "REDIS")),
-        ("worker", ("DB", "BROKER")),
-        ("scheduler", ("DB", "BROKER")),
-        ("broker", ("BROKER",)),
-        ("migration", ("DB",)),
+        ("api", ("DB_PASSWORD", "REDIS_PASSWORD", "JWT_KEYRING", "REFRESH_KEY")),
+        ("worker", ("DB_PASSWORD", "BROKER_PASSWORD")),
+        ("scheduler", ("DB_PASSWORD", "BROKER_PASSWORD")),
+        ("broker", ("BROKER_PASSWORD",)),
+        ("migration", ("DB_PASSWORD",)),
+        ("bootstrap", ("DB_PASSWORD",)),
     ],
 )
 def test_role_configuration(
-    isolated_env: None, monkeypatch: pytest.MonkeyPatch, role: Role, credentials: tuple[str, ...]
+    isolated_env: None,
+    monkeypatch: pytest.MonkeyPatch,
+    role: Role,
+    credentials: tuple[str, ...],
+    auth_config: dict[str, str | SecretStr],
 ) -> None:
     for key in credentials:
-        with pytest.raises(RuntimeError, match=f"INFRAPULSE_{key}_PASSWORD"):
+        with pytest.raises(RuntimeError, match=f"INFRAPULSE_{key}"):
             Settings.load(role)
-        monkeypatch.setenv(f"INFRAPULSE_{key}_PASSWORD", "secret%fixture:123")
+        value = auth_config.get(key.lower(), "synthetic-password-marker")
+        monkeypatch.setenv(
+            f"INFRAPULSE_{key}", value.get_secret_value() if isinstance(value, SecretStr) else value
+        )
+    monkeypatch.setenv("INFRAPULSE_PUBLIC_ORIGIN", "https://fixture")
     config = Settings.load(role)
     assert config.environment == "testing"
-    assert "fixture" not in repr(config)
-    assert "fixture" not in config.model_dump_json()
+    assert "synthetic-password-marker" not in repr(config) + config.model_dump_json()
+    if role != "api":
+        assert config.jwt_keyring is config.refresh_key is None
 
 
 @pytest.mark.parametrize(

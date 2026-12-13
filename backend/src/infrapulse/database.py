@@ -9,7 +9,7 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from infrapulse.config import Settings
 
-SCHEMA_HEAD = "0001_foundation"
+SCHEMA_HEAD = "0002_authentication"
 
 
 class Base(DeclarativeBase):

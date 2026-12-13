@@ -10,6 +10,23 @@ from structlog.contextvars import get_contextvars
 
 SAFE_EVENTS = frozenset(
     {
+        "auth_bootstrap_already_completed",
+        "auth_bootstrap_completed",
+        "auth_bootstrap_failed",
+        "auth_bootstrap_input_rejected",
+        "auth_browser_request_rejected",
+        "auth_database_unavailable",
+        "auth_login_rejected",
+        "auth_rate_dependency_unavailable",
+        "auth_rate_rejected",
+        "auth_refresh_rejected",
+        "auth_refresh_reuse",
+        "auth_refresh_rotated",
+        "auth_registration_closed",
+        "auth_registration_completed",
+        "auth_registration_conflict",
+        "auth_session_created",
+        "auth_session_revoked",
         "readiness_failed",
         "request_completed",
         "request_failed",
@@ -126,7 +143,6 @@ def main() -> None:
         host="0.0.0.0",
         port=8000,
         access_log=False,
-        proxy_headers=settings.trusted_proxy is not None,
-        forwarded_allow_ips=str(settings.trusted_proxy) if settings.trusted_proxy else "",
+        proxy_headers=False,
         log_config=None,
     )

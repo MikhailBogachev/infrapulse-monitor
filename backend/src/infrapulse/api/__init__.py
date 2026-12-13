@@ -12,10 +12,10 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.exceptions import HTTPException
 
 from infrapulse.api.correlation import RequestCorrelation
+from infrapulse.api.dependencies import database_session as database_session
 from infrapulse.api.problems import (
     ApplicationError,
     ProblemDetails,
@@ -23,7 +23,9 @@ from infrapulse.api.problems import (
     http_error,
     validation_error,
 )
-from infrapulse.api.v1 import create_router
+from infrapulse.api.proxy import TrustedProxy
+from infrapulse.auth.passwords import Passwords
+from infrapulse.auth.tokens import Tokens
 from infrapulse.config import Settings
 from infrapulse.database import SCHEMA_HEAD, make_async_sessions
 
@@ -38,15 +40,15 @@ class NotReadyStatus(BaseModel):
     status: Literal["not_ready"]
 
 
-async def database_session(request: Request) -> AsyncIterator[AsyncSession]:
-    sessions = cast("async_sessionmaker[AsyncSession]", request.app.state.sessions)
-    async with sessions() as session:
-        yield session
-
-
 def create_app(settings: Settings | None = None) -> FastAPI:
+    from infrapulse.api.v1 import create_router
+    from infrapulse.api.v1.auth import router as auth_router
+    from infrapulse.auth.service import Authentication
+
     config = settings or Settings.load()
     config.require("api")
+    origin = config.browser_origin()
+    tokens = Tokens(config.auth_keys(), origin)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -59,20 +61,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 socket_timeout=config.readiness_timeout,
             )
             resources.push_async_callback(cache.aclose)
+            passwords = Passwords()
+            await passwords.initialize()
             app.state.sessions = sessions
             app.state.cache = cache
+            app.state.authentication = Authentication(
+                tokens, passwords, config.registration_enabled
+            )
             try:
                 yield
             finally:
                 del app.state.sessions
                 del app.state.cache
+                del app.state.authentication
 
     app = FastAPI(title="InfraPulse", version="0.1.0", lifespan=lifespan)
+    app.state.settings = config
+    app.state.public_origin = origin
     app.add_middleware(RequestCorrelation)
+    if config.trusted_proxy is not None:
+        app.add_middleware(TrustedProxy, address=config.trusted_proxy)
     app.add_exception_handler(HTTPException, http_error)  # type: ignore[arg-type]
     app.add_exception_handler(ApplicationError, application_error)  # type: ignore[arg-type]
     app.add_exception_handler(RequestValidationError, validation_error)  # type: ignore[arg-type]
-    app.include_router(create_router())
+    router = create_router()
+    router.include_router(auth_router)
+    app.include_router(router)
     original_openapi = app.openapi
 
     def openapi() -> dict[str, Any]:

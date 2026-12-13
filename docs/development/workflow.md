@@ -7,12 +7,16 @@ Board: Backlog → Ready → In Progress → Review → Testing → Done. An iss
 
 ## Lean Development workflow
 
-Task → Implementation → Self-validation → Owner Review → Commit → Pull Request → Merge.
-
-1. Define one complete outcome, its scope and its acceptance criteria in the task.
-2. Codex implements and self-validates the outcome in one session, including correction and rechecking of in-scope defects. Group small corrections within the task. Reopen previously accepted areas when there is evidence of regression.
-3. Report concise evidence and unresolved findings for owner review. Use independent review as needed for material architectural, security-sensitive or release-critical changes. Obtain owner approval for material product or architecture decisions.
-4. Commit after owner review using Conventional Commits. Present the reviewed change through a pull request. Merge requires the applicable automated tests and CI checks to pass, plus human review and explicit authorization.
+1. **Task Preparation.** Define one complete outcome, its scope and acceptance criteria.
+2. **Implementation.** Implement the approved scope in one session and preserve unrelated changes.
+3. **Self-Validation.** Run relevant checks. Fix and recheck in-scope defects. Reopen accepted areas when evidence shows a regression.
+4. **Implementation Review.** Review the diff, report evidence and unresolved findings, and use independent review when needed for material architecture, security or release changes.
+5. **Learning Scope Selection.** After reviewing the implementation report, the owner selects topics from the actual source and chooses `detailed`, `brief`, `code-only` or `skip` for each. Start the walkthrough after the owner agrees to the program.
+6. **Implementation Walkthrough.** Explore the selected topics in order using the project's actual implementation. The owner may skip any topic or end the walkthrough. Track learning progress independently of development progress. Skipped topics create no technical debt. The walkthrough makes no automatic code changes. Handle discovered defects in the normal task correction workflow.
+7. **Owner Review.** Review the implementation and evidence. Obtain explicit owner approval for material product and architecture decisions.
+8. **Commit & Pull Request.** Commit after owner review using Conventional Commits and present the reviewed change through a pull request.
+9. **CI & Final Acceptance.** Review the required automated checks and obtain explicit owner acceptance.
+10. **Merge & Synchronization.** Merge under the protected branch rules and synchronize local main.
 
 CRITICAL and material HIGH defects block acceptance. Fix MEDIUM defects within the task when scope permits and document those requiring material expansion for owner review. LOW defects and optional improvements do not block acceptance. Use [AGENTS.md](../../AGENTS.md) for standing instructions and keep task prompts focused on the outcome.
 
