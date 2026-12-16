@@ -28,6 +28,7 @@ def auth_config() -> dict[str, str | SecretStr]:
             json.dumps({"active": "fixture", "keys": {"fixture": fixture_key(0)}})
         ),
         "refresh_key": SecretStr(fixture_key(32)),
+        "cursor_key": SecretStr(fixture_key(64)),
     }
 
 

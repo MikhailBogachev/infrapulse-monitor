@@ -56,7 +56,11 @@ services:
       INFRAPULSE_REGISTRATION_ENABLED: ${INFRAPULSE_REGISTRATION_ENABLED:-false}
       INFRAPULSE_TRUSTED_PROXY: ${INFRAPULSE_INGRESS_PROXY_IP:-172.29.240.2}
     secrets:
-      [infrapulse_db_password, infrapulse_redis_password, infrapulse_jwt_keyring, infrapulse_refresh_key]
+      - infrapulse_db_password
+      - infrapulse_redis_password
+      - infrapulse_jwt_keyring
+      - infrapulse_refresh_key
+      - infrapulse_cursor_key
     volumes: [execution-locks:/locks]
     depends_on:
       migrate: {condition: service_completed_successfully}
@@ -198,3 +202,5 @@ secrets:
     file: ${INFRAPULSE_SECRETS_DIR:-./.secrets}/infrapulse_jwt_keyring
   infrapulse_refresh_key:
     file: ${INFRAPULSE_SECRETS_DIR:-./.secrets}/infrapulse_refresh_key
+  infrapulse_cursor_key:
+    file: ${INFRAPULSE_SECRETS_DIR:-./.secrets}/infrapulse_cursor_key

@@ -2,7 +2,7 @@ import asyncio
 import logging
 import subprocess
 import sys
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta, tzinfo
 from ipaddress import ip_address
@@ -16,14 +16,17 @@ from fastapi import Depends
 from httpx import ASGITransport, AsyncClient, Response
 from infrapulse.api import create_app
 from infrapulse.api.v1.auth import COOKIE, CSRF_HEADER, CSRF_VALUE, current_user
+from infrapulse.api.v1.workspaces import pagination_clock
 from infrapulse.auth.models import RefreshFamily
 from infrapulse.auth.passwords import HASHER
 from infrapulse.auth.schemas import Account
 from infrapulse.config import Settings
-from infrapulse.database import make_async_sessions, make_sync_sessions
+from infrapulse.database import SCHEMA_HEAD, make_async_sessions, make_sync_sessions
 from infrapulse.logging import configure_logging
+from infrapulse.workspaces.pagination import CURSOR_TTL
+from infrapulse.workspaces.service import WorkspaceScope
 from pydantic import SecretStr
-from sqlalchemy import text
+from sqlalchemy import Uuid, column, select, table, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import State
@@ -129,8 +132,12 @@ def seeded(database_env: dict[str, str]) -> None:
 
 
 @asynccontextmanager
-async def browser(config: Settings) -> AsyncIterator[tuple[AsyncClient, State]]:
+async def browser(
+    config: Settings, clock: Callable[[], datetime] | None = None
+) -> AsyncIterator[tuple[AsyncClient, State]]:
     app = create_app(config)
+    if clock is not None:
+        app.dependency_overrides[pagination_clock] = clock
 
     @app.get("/fixture/protected")
     async def protected(user: Annotated[Account, Depends(current_user)]) -> Account:
@@ -659,7 +666,7 @@ def test_initialized_schema_refuses_downgrade(
     downgrade = invoke(database_env, "alembic", "downgrade", "0001_foundation")
     assert downgrade.returncode != 0
     assert snapshot(database) == (1, 1, True)
-    assert "0002_authentication" in invoke(database_env, "alembic", "current").stdout
+    assert SCHEMA_HEAD in invoke(database_env, "alembic", "current").stdout
 
 
 @pytest.mark.parametrize("operation", ["login", "refresh", "logout"])
@@ -745,3 +752,676 @@ def test_auth_statement_and_transaction_deadlines(
             assert (await request(client, "refresh", refresh=original)).status_code == 200
 
     asyncio.run(exercise())
+
+
+SELF = "/api/v1/users/me"
+WORKSPACES = "/api/v1/workspaces"
+OTHER = "second@example.com"
+
+
+def access_headers(response: Response) -> dict[str, str]:
+    assert response.status_code == 200
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+async def register_second(client: AsyncClient) -> None:
+    result = await request(client, "register", data={"email": OTHER, "password": PASSWORD})
+    assert result.status_code == 201
+
+
+async def login_second(client: AsyncClient) -> Response:
+    return await request(client, "login", data={"email": OTHER, "password": PASSWORD}, ip=2)
+
+
+def test_current_account_session_lifecycle(
+    settings: Settings, database_env: dict[str, str]
+) -> None:
+    seeded(database_env)
+
+    async def exercise() -> None:
+        async with browser(settings) as (client, state):
+            signed_in = await login(client)
+            refresh = cookie(signed_in)
+            access = access_headers(signed_in)
+            account = await client.get(SELF, headers=access, params={"user_id": str(uuid4())})
+            assert account.status_code == 200 and account.json()["email"] == OWNER
+            assert set(account.json()) == {"id", "email", "created_at"}
+            assert account.headers["cache-control"] == "no-store"
+            assert datetime.fromisoformat(account.json()["created_at"]).utcoffset() == timedelta(0)
+            claims = jwt.decode(
+                signed_in.json()["access_token"], options={"verify_signature": False}
+            )
+            expired = state.authentication.tokens.issue_access(
+                UUID(claims["sub"]), UUID(claims["sid"]), datetime.now(UTC) - timedelta(minutes=16)
+            )
+            for headers in (
+                {},
+                {"Authorization": "Bearer synthetic-invalid-jwt"},
+                {"Authorization": f"Bearer {expired}"},
+                {"Cookie": f"{COOKIE}={refresh}"},
+            ):
+                denied = await client.get(SELF, headers=headers)
+                problem(denied, 401, "invalid_access_token")
+                assert denied.headers["www-authenticate"] == "Bearer"
+            workspace = (await client.get(WORKSPACES, headers=access)).json()["items"][0]
+            renewed = await request(client, "refresh", refresh=refresh)
+            renewed_headers = access_headers(renewed)
+            assert (await client.get(SELF, headers=renewed_headers)).json() == account.json()
+            problem(await request(client, "refresh", refresh=refresh), 401, "invalid_refresh_token")
+            for path in (SELF, WORKSPACES, f"{WORKSPACES}/{workspace['id']}"):
+                denied = await client.get(path, headers=renewed_headers)
+                problem(denied, 401, "invalid_access_token")
+                assert denied.headers["www-authenticate"] == "Bearer"
+            denied_patch = await client.patch(
+                f"{WORKSPACES}/{workspace['id']}", headers=renewed_headers, json={"name": "Revoked"}
+            )
+            problem(denied_patch, 401, "invalid_access_token")
+
+    asyncio.run(exercise())
+
+
+def test_workspace_owner_matrix_and_scoped_child_query(
+    database: Settings, settings: Settings, database_env: dict[str, str]
+) -> None:
+    seeded(database_env)
+    engine, sessions = make_async_sessions(database)
+
+    async def exercise() -> None:
+        try:
+            async with browser(settings.model_copy(update={"registration_enabled": True})) as (
+                client,
+                _,
+            ):
+                await register_second(client)
+                headers_a = access_headers(await login(client))
+                headers_b = access_headers(await login_second(client))
+                records = []
+                for headers in (headers_a, headers_b):
+                    account = (await client.get(SELF, headers=headers)).json()
+                    response = await client.get(WORKSPACES, headers=headers)
+                    assert (
+                        response.status_code == 200
+                        and response.headers["cache-control"] == "no-store"
+                    )
+                    page = response.json()
+                    assert page["next_cursor"] is None and len(page["items"]) == 1
+                    workspace = page["items"][0]
+                    assert set(workspace) == {"id", "name", "created_at", "updated_at"}
+                    records.append((UUID(account["id"]), workspace))
+                for index, headers in enumerate((headers_a, headers_b)):
+                    owner, workspace = records[index]
+                    _, foreign = records[1 - index]
+                    own_path = f"{WORKSPACES}/{workspace['id']}"
+                    foreign_path = f"{WORKSPACES}/{foreign['id']}"
+                    missing_path = f"{WORKSPACES}/{uuid4()}"
+                    own = await client.get(own_path, headers=headers)
+                    assert own.status_code == 200 and own.json() == workspace
+                    for method in ("GET", "PATCH"):
+                        extra = {"json": {"name": "Unauthorized"}} if method == "PATCH" else {}
+                        foreign_response = await client.request(
+                            method, foreign_path, headers=headers, **extra
+                        )
+                        absent_response = await client.request(
+                            method, missing_path, headers=headers, **extra
+                        )
+                        for result in (foreign_response, absent_response):
+                            problem(result, 404, "workspace_not_found")
+                            UUID(result.json()["instance"].removeprefix("urn:uuid:"))
+                        assert {
+                            key: value
+                            for key, value in foreign_response.json().items()
+                            if key != "instance"
+                        } == {
+                            key: value
+                            for key, value in absent_response.json().items()
+                            if key != "instance"
+                        }
+                    async with sessions() as observer:
+                        persisted = (
+                            await observer.execute(
+                                text("SELECT name, owner_user_id FROM workspace WHERE id = :id"),
+                                {"id": foreign["id"]},
+                            )
+                        ).one()
+                        assert persisted == (foreign["name"], records[1 - index][0])
+                    rename = await client.patch(
+                        own_path, headers=headers, json={"name": f"Owner {index}"}
+                    )
+                    assert rename.status_code == 200 and rename.json()["name"] == f"Owner {index}"
+                    assert rename.json()["created_at"] == workspace["created_at"]
+                    assert datetime.fromisoformat(
+                        rename.json()["updated_at"]
+                    ) > datetime.fromisoformat(workspace["updated_at"])
+                    assert (
+                        await client.patch(
+                            own_path, headers=headers, json={"name": f"Owner {index}"}
+                        )
+                    ).json() == rename.json()
+                    async with sessions.begin() as observer:
+                        row = (
+                            await observer.execute(
+                                text(
+                                    "SELECT name, owner_user_id, created_at, updated_at "
+                                    "FROM workspace WHERE id = :id"
+                                ),
+                                {"id": workspace["id"]},
+                            )
+                        ).one()
+                        assert row == (
+                            f"Owner {index}",
+                            owner,
+                            datetime.fromisoformat(workspace["created_at"]),
+                            datetime.fromisoformat(rename.json()["updated_at"]),
+                        )
+                        records[index] = (owner, rename.json())
+                        child = table(
+                            "fixture_child", column("id", Uuid), column("workspace_id", Uuid)
+                        )
+                        own_child, foreign_child = uuid4(), uuid4()
+                        await observer.execute(
+                            text(
+                                "CREATE TEMP TABLE fixture_child (id uuid, workspace_id uuid) "
+                                "ON COMMIT DROP"
+                            )
+                        )
+                        await observer.execute(
+                            child.insert(),
+                            [
+                                {"id": own_child, "workspace_id": UUID(workspace["id"])},
+                                {"id": foreign_child, "workspace_id": UUID(foreign["id"])},
+                            ],
+                        )
+                        for child_id, expected in ((own_child, own_child), (foreign_child, None)):
+                            query = select(child.c.id).where(
+                                child.c.id == child_id,
+                                WorkspaceScope(owner).owns(child.c.workspace_id),
+                            )
+                            assert await observer.scalar(query) == expected
+        finally:
+            await engine.dispose()
+
+    asyncio.run(exercise())
+
+
+def test_workspace_validation_leaves_settings_and_name_intact(
+    settings: Settings, database_env: dict[str, str]
+) -> None:
+    seeded(database_env)
+
+    async def exercise() -> None:
+        async with browser(settings) as (client, _):
+            headers = access_headers(await login(client))
+            workspace = (await client.get(WORKSPACES, headers=headers)).json()["items"][0]
+            path = f"{WORKSPACES}/{workspace['id']}"
+            for method in ("GET", "PATCH"):
+                result = await client.request(
+                    method, f"{WORKSPACES}/invalid-uuid", headers=headers, json={"name": "Valid"}
+                )
+                problem(result, 422, "validation_error")
+                assert result.json()["errors"][0]["field"] == "path.id"
+            malicious_key = "synthetic-private-name-marker"
+            for body in (
+                {},
+                {"name": ""},
+                {"name": " \t"},
+                {"name": 42},
+                {"name": None},
+                {"name": "Valid", malicious_key: malicious_key},
+                {"name": "Valid", "owner_user_id": str(uuid4())},
+                {"name": "Valid", "id": str(uuid4())},
+                {"name": "Valid", "created_at": workspace["created_at"]},
+                {"name": "Valid", "updated_at": workspace["updated_at"]},
+                {"name": "Valid", "registration_enabled": True},
+                {"name": "Valid", "network_policy": {}},
+            ):
+                result = await client.patch(path, headers=headers, json=body)
+                problem(result, 422, "validation_error")
+                assert malicious_key not in result.text
+            assert (await client.get(path, headers=headers)).json() == workspace
+            assert (await client.get(f"{AUTH}/registration")).json() == {"enabled": False}
+
+    asyncio.run(exercise())
+
+
+def test_workspace_pagination(
+    database: Settings, settings: Settings, database_env: dict[str, str]
+) -> None:
+    seeded(database_env)
+    now = datetime.now(UTC)
+    engine, sessions = make_async_sessions(database)
+
+    async def exercise() -> None:
+        nonlocal now
+        try:
+            async with browser(
+                settings.model_copy(update={"registration_enabled": True}), clock=lambda: now
+            ) as (client, _):
+                await register_second(client)
+                headers = access_headers(await login(client))
+                foreign = access_headers(await login_second(client))
+                owner = (await client.get(SELF, headers=headers)).json()["id"]
+                ids = [UUID(int=index * 10) for index in range(1, 106)]
+                async with sessions.begin() as session:
+                    await session.execute(
+                        text("DELETE FROM workspace WHERE owner_user_id = :owner"), {"owner": owner}
+                    )
+                empty = await client.get(WORKSPACES, headers=headers)
+                assert empty.status_code == 200 and empty.json() == {
+                    "items": [],
+                    "next_cursor": None,
+                }
+
+                async with sessions.begin() as session:
+                    await session.execute(
+                        text(
+                            "INSERT INTO workspace VALUES "
+                            "(:id, :owner, 'fixture', :created, :created)"
+                        ),
+                        [
+                            {
+                                "id": workspace_id,
+                                "owner": owner,
+                                "created": now - timedelta(seconds=1),
+                            }
+                            for workspace_id in reversed(ids)
+                        ],
+                    )
+                default_page = (await client.get(WORKSPACES, headers=headers)).json()
+                assert [item["id"] for item in default_page["items"]] == list(map(str, ids[:50]))
+                maximum = (
+                    await client.get(WORKSPACES, headers=headers, params={"limit": 100})
+                ).json()
+                assert [item["id"] for item in maximum["items"]] == list(map(str, ids[:100]))
+                final = (
+                    await client.get(
+                        WORKSPACES, headers=headers, params={"cursor": maximum["next_cursor"]}
+                    )
+                ).json()
+                assert [item["id"] for item in final["items"]] == list(map(str, ids[100:]))
+                assert final["next_cursor"] is None
+                for invalid_limit in (0, 101, "bad"):
+                    problem(
+                        await client.get(
+                            WORKSPACES, headers=headers, params={"limit": invalid_limit}
+                        ),
+                        422,
+                        "validation_error",
+                    )
+
+                first = (await client.get(WORKSPACES, headers=headers, params={"limit": 1})).json()
+                token = first["next_cursor"]
+                assert [item["id"] for item in first["items"]] == [str(ids[0])]
+                for auth, invalid in ((foreign, token), (headers, ""), (headers, token + "x")):
+                    rejected = await client.get(
+                        WORKSPACES, headers=auth, params={"cursor": invalid}
+                    )
+                    problem(rejected, 400, "invalid_cursor")
+                    assert token not in rejected.text
+                now += timedelta(seconds=1)
+                new_id = UUID(int=15)
+                async with sessions.begin() as session:
+                    await session.execute(
+                        text(
+                            "INSERT INTO workspace VALUES (:id, :owner, 'new', :created, :created)"
+                        ),
+                        {"id": new_id, "owner": owner, "created": now},
+                    )
+                fresh = (await client.get(WORKSPACES, headers=headers, params={"limit": 2})).json()
+                assert [item["id"] for item in fresh["items"]] == [str(ids[0]), str(new_id)]
+                remaining = []
+                current = token
+                while current:
+                    page = (
+                        await client.get(
+                            WORKSPACES, headers=headers, params={"limit": 23, "cursor": current}
+                        )
+                    ).json()
+                    remaining.extend(item["id"] for item in page["items"])
+                    current = page["next_cursor"]
+                assert remaining == list(map(str, ids[1:]))
+                async with sessions.begin() as session:
+                    await session.execute(
+                        text("DELETE FROM workspace WHERE owner_user_id = :owner AND id > :first"),
+                        {"owner": owner, "first": ids[0]},
+                    )
+                assert (
+                    await client.get(WORKSPACES, headers=headers, params={"cursor": token})
+                ).json() == {"items": [], "next_cursor": None}
+                now += CURSOR_TTL
+                problem(
+                    await client.get(WORKSPACES, headers=headers, params={"cursor": token}),
+                    400,
+                    "invalid_cursor",
+                )
+        finally:
+            await engine.dispose()
+
+    asyncio.run(exercise())
+
+
+def test_workspace_rename_concurrency_timeout_and_cancellation(
+    database: Settings, settings: Settings, database_env: dict[str, str]
+) -> None:
+    seeded(database_env)
+    engine, sessions = make_async_sessions(database)
+
+    async def exercise() -> None:
+        try:
+            async with browser(settings) as (client, state):
+                headers = access_headers(await login(client))
+                original = (await client.get(WORKSPACES, headers=headers)).json()["items"][0]
+                path = f"{WORKSPACES}/{original['id']}"
+                pool = state.sessions.kw["bind"].pool
+                async with sessions.begin() as blocker:
+                    await blocker.execute(text("SELECT id FROM workspace FOR UPDATE"))
+                    started = asyncio.get_running_loop().time()
+                    result = await client.patch(path, headers=headers, json={"name": "Timeout"})
+                    elapsed = asyncio.get_running_loop().time() - started
+                    problem(result, 503, "dependency_unavailable")
+                    assert 0.6 <= elapsed < 1.8
+                    assert pool.checkedout() == 0
+                    assert (await client.get(path, headers=headers)).json() == original
+
+                    pending = asyncio.create_task(
+                        client.patch(path, headers=headers, json={"name": "Cancelled"})
+                    )
+                    async with sessions() as observer, asyncio.timeout(0.55):
+                        while not await observer.scalar(
+                            text(
+                                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity "
+                                "WHERE usename = 'infrapulse_app' AND wait_event_type = 'Lock')"
+                            )
+                        ):
+                            await observer.execute(text("SELECT pg_stat_clear_snapshot()"))
+                            await asyncio.sleep(0.01)
+                    pending.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await pending
+                    assert pool.checkedout() == 0
+                assert (await client.get(path, headers=headers)).json() == original
+
+                first, second = await asyncio.gather(
+                    client.patch(path, headers=headers, json={"name": "Race A"}),
+                    client.patch(path, headers=headers, json={"name": "Race B"}),
+                )
+                assert first.status_code == second.status_code == 200
+                assert {first.json()["name"], second.json()["name"]} == {"Race A", "Race B"}
+                assert (
+                    first.json()["created_at"]
+                    == second.json()["created_at"]
+                    == original["created_at"]
+                )
+                earlier, later = sorted(
+                    (first.json(), second.json()),
+                    key=lambda row: datetime.fromisoformat(row["updated_at"]),
+                )
+                assert (
+                    datetime.fromisoformat(original["updated_at"])
+                    < datetime.fromisoformat(earlier["updated_at"])
+                    < datetime.fromisoformat(later["updated_at"])
+                )
+                assert (await client.get(path, headers=headers)).json() == later
+                assert pool.checkedout() == 0
+        finally:
+            await engine.dispose()
+
+    asyncio.run(exercise())
+
+
+def test_workspace_rename_commit_failure_rolls_back(
+    database: Settings,
+    settings: Settings,
+    database_env: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    seeded(database_env)
+    root = logging.getLogger()
+    monkeypatch.setattr(root, "handlers", root.handlers.copy())
+    monkeypatch.setattr(root, "level", root.level)
+    configure_logging("INFO")
+    engine, sessions = make_async_sessions(database)
+    private_name = "synthetic-private-workspace-name"
+    private_db_error = "synthetic-private-postgres-error"
+    private_cursor = "synthetic-private-workspace-cursor"
+
+    async def exercise() -> None:
+        try:
+            async with browser(settings) as (client, state):
+                issued = await login(client)
+                headers = access_headers(issued)
+                refresh = cookie(issued)
+                account = (await client.get(SELF, headers=headers)).json()
+                workspace = (await client.get(WORKSPACES, headers=headers)).json()["items"][0]
+                path = f"{WORKSPACES}/{workspace['id']}"
+                async with sessions.begin() as session:
+                    await session.execute(
+                        text(f"""
+                            CREATE FUNCTION fixture_workspace_failure() RETURNS trigger
+                            LANGUAGE plpgsql AS $$
+                            BEGIN
+                                RAISE EXCEPTION '{private_db_error}' USING ERRCODE = '23514';
+                            END
+                            $$
+                        """)
+                    )
+                    await session.execute(
+                        text("""
+                            CREATE CONSTRAINT TRIGGER fixture_workspace_failure
+                            AFTER UPDATE ON workspace DEFERRABLE INITIALLY DEFERRED
+                            FOR EACH ROW EXECUTE FUNCTION fixture_workspace_failure()
+                        """)
+                    )
+                try:
+                    failed = await client.patch(path, headers=headers, json={"name": private_name})
+                    problem(failed, 500, "internal_server_error")
+                    rejected = await client.get(
+                        WORKSPACES, headers=headers, params={"cursor": private_cursor}
+                    )
+                    problem(rejected, 400, "invalid_cursor")
+                    raw_cursor = state.workspace_pagination.issue(
+                        UUID(account["id"]), datetime.now(UTC), UUID(int=0)
+                    )
+                    continued = await client.get(
+                        WORKSPACES, headers=headers, params={"cursor": raw_cursor}
+                    )
+                    assert continued.status_code == 200
+                    logs = capsys.readouterr().out
+                    for response in (failed, rejected):
+                        request_id = response.json()["instance"].removeprefix("urn:uuid:")
+                        UUID(request_id)
+                        assert request_id in logs
+                    for marker in (
+                        private_name,
+                        private_db_error,
+                        private_cursor,
+                        raw_cursor,
+                        raw_cursor.split(".")[1],
+                        refresh,
+                        headers["Authorization"].removeprefix("Bearer "),
+                    ):
+                        assert marker not in logs + failed.text + rejected.text
+                    assert state.sessions.kw["bind"].pool.checkedout() == 0
+                    assert (await client.get(path, headers=headers)).json() == workspace
+                finally:
+                    async with sessions.begin() as session:
+                        await session.execute(
+                            text("DROP TRIGGER fixture_workspace_failure ON workspace")
+                        )
+                        await session.execute(text("DROP FUNCTION fixture_workspace_failure()"))
+                assert (
+                    await client.patch(path, headers=headers, json={"name": "Recovered"})
+                ).status_code == 200
+        finally:
+            await engine.dispose()
+
+    asyncio.run(exercise())
+
+
+def test_workspace_protected_rate_and_redis_failure(
+    settings: Settings, database_env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seeded(database_env)
+
+    async def exercise() -> None:
+        async with browser(settings) as (client, state):
+            headers = access_headers(await login(client))
+            account = (await client.get(SELF, headers=headers)).json()
+            workspace = (await client.get(WORKSPACES, headers=headers)).json()["items"][0]
+            path = f"{WORKSPACES}/{workspace['id']}"
+            rate_key = f"infrapulse:auth:protected:user:{account['id']}"
+            calls = 0
+            redis_eval = state.cache.eval
+
+            async def count_rate(*args: object) -> int:
+                nonlocal calls
+                calls += 1
+                return await redis_eval(*args)
+
+            with monkeypatch.context() as patch:
+                patch.setattr(state.cache, "eval", count_rate)
+                for method, route in (
+                    ("GET", SELF),
+                    ("GET", WORKSPACES),
+                    ("GET", path),
+                    ("PATCH", path),
+                ):
+                    result = await client.request(
+                        method, route, headers=headers, json={"name": workspace["name"]}
+                    )
+                    assert result.status_code == 200
+                assert calls == 4
+
+            seconds, _ = await state.cache.time()
+            await state.cache.hset(rate_key, mapping={"tokens": 0, "at": (seconds + 60) * 1000})
+            denied = await client.patch(path, headers=headers, json={"name": "Throttled"})
+            problem(denied, 429, "rate_limit_exceeded")
+            assert int(denied.headers["retry-after"]) >= 1
+            await state.cache.delete(rate_key)
+
+            async def stalled_redis(*args: object) -> int:
+                assert state.sessions.kw["bind"].pool.checkedout() == 0
+                await asyncio.Event().wait()
+                raise AssertionError("The Redis call should time out")
+
+            with monkeypatch.context() as patch:
+                patch.setattr(state.cache, "eval", stalled_redis)
+                started = asyncio.get_running_loop().time()
+                unavailable = await client.patch(
+                    path, headers=headers, json={"name": "Unavailable"}
+                )
+                elapsed = asyncio.get_running_loop().time() - started
+            problem(unavailable, 503, "dependency_unavailable")
+            assert settings.readiness_timeout <= elapsed < 1.5
+            assert state.sessions.kw["bind"].pool.checkedout() == 0
+            assert (await client.get(path, headers=headers)).json() == workspace
+            assert (
+                await client.patch(path, headers=headers, json={"name": "Recovered"})
+            ).status_code == 200
+
+    asyncio.run(exercise())
+
+
+def test_workspace_grants_upgrade_downgrade_and_existing_sessions(
+    database: Settings, settings: Settings, database_env: dict[str, str]
+) -> None:
+    prior = "0002_authentication"
+    admin_engine, admin = make_sync_sessions(database)
+    runtime_engine, runtime = make_sync_sessions(settings)
+
+    def migration(*args: str) -> str:
+        result = invoke(database_env, "alembic", *args)
+        assert result.returncode == 0, result.stdout + result.stderr
+        return result.stdout
+
+    def snapshot_tables() -> dict[str, list[str]]:
+        with admin() as session:
+            return {
+                name: session.scalars(
+                    text(f"SELECT CAST(row_to_json(record) AS text) FROM {name} record ORDER BY 1")
+                ).all()
+                for name in ("user_account", "workspace", "refresh_family", "refresh_token")
+            }
+
+    def assert_forbidden(sql: str, code: str = "42501") -> None:
+        with pytest.raises(DBAPIError) as rejected, runtime.begin() as session:
+            session.execute(text(sql))
+        assert rejected.value.orig.sqlstate == code
+
+    async def exercise() -> None:
+        async with browser(settings.model_copy(update={"registration_enabled": True})) as (
+            client,
+            _,
+        ):
+            await register_second(client)
+            issued = await login(client)
+            existing_headers, refresh = access_headers(issued), cookie(issued)
+            before = snapshot_tables()
+            assert [len(before[name]) for name in before] == [2, 2, 1, 1]
+
+            assert_forbidden("SELECT id FROM workspace")
+            assert_forbidden("UPDATE workspace SET name = 'forbidden'")
+            assert migration("heads").splitlines() == [f"{SCHEMA_HEAD} (head)"]
+            migration("upgrade", "head")
+            migration("upgrade", "head")
+            assert "No new upgrade operations detected" in migration("check")
+            assert snapshot_tables() == before
+
+            with runtime.begin() as session:
+                assert (
+                    session.execute(
+                        text(
+                            "SELECT id, owner_user_id, name, created_at, updated_at FROM workspace"
+                        )
+                    ).rowcount
+                    == 2
+                )
+                assert (
+                    session.execute(
+                        text(
+                            "UPDATE workspace SET name = 'Allowed', updated_at = clock_timestamp()"
+                        )
+                    ).rowcount
+                    == 2
+                )
+                session.rollback()
+            for statement in (
+                "UPDATE workspace SET owner_user_id = owner_user_id",
+                "UPDATE workspace SET id = id",
+                "UPDATE workspace SET created_at = created_at",
+                "DELETE FROM workspace",
+                "CREATE TABLE forbidden (id integer)",
+                "ALTER TABLE workspace ADD COLUMN forbidden integer",
+            ):
+                assert_forbidden(statement)
+
+            migration("downgrade", prior)
+            assert prior in migration("current")
+            assert_forbidden("SELECT id FROM workspace")
+            assert_forbidden("UPDATE workspace SET updated_at = now()")
+            assert snapshot_tables() == before
+            migration("upgrade", "head")
+            assert snapshot_tables() == before
+
+            assert (await client.get(SELF, headers=existing_headers)).status_code == 200
+            renewed = await request(client, "refresh", refresh=refresh)
+            assert (
+                await client.get(WORKSPACES, headers=access_headers(renewed))
+            ).status_code == 200
+            result = await request(
+                client,
+                "register",
+                data={"email": "after-upgrade@example.com", "password": PASSWORD},
+                ip=3,
+            )
+            assert result.status_code == 201
+            assert (await login_second(client)).status_code == 200
+
+    try:
+        migration("downgrade", prior)
+        seeded(database_env)
+        asyncio.run(exercise())
+    finally:
+        migration("upgrade", "head")
+        runtime_engine.dispose()
+        admin_engine.dispose()

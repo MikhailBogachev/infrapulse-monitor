@@ -18,7 +18,8 @@ Repository documentation is the primary source of project context. Before work, 
 - IP-006 — UI/UX Design is COMPLETED AND APPROVED.
 - IP-007 — Development Environment Setup is COMPLETED AND MERGED. See [IP-007 Final Owner Acceptance](docs/project/decision-register.md#ip-007-verification).
 - IP-008 — Backend Foundation & Persistence is COMPLETED AND MERGED in PR #9.
-- IP-009 — Authentication & Session Management is IN PROGRESS. The owner controls the start of each subsequent task.
+- IP-009 — Authentication & Session Management is COMPLETED AND MERGED in PR #10. See [IP-009 closure evidence](docs/project/decision-register.md#ip-009-owner-decisions).
+- IP-010 — Users & Workspaces is IN PROGRESS. The owner controls the start of each subsequent task.
 
 ## Product requirements
 

@@ -31,8 +31,11 @@ class RequestCorrelation:
             nonlocal status
             if message["type"] == "http.response.start":
                 status = int(message["status"])
-                if scope["path"].startswith("/api/v1/auth/") or getattr(
-                    request.state, "no_store", False
+                path = scope["path"]
+                if (
+                    path.startswith(("/api/v1/auth/", "/api/v1/workspaces/"))
+                    or path in ("/api/v1/users/me", "/api/v1/workspaces")
+                    or getattr(request.state, "no_store", False)
                 ):
                     MutableHeaders(scope=message)["Cache-Control"] = "no-store"
             await send(message)

@@ -133,6 +133,8 @@ CI runs the integration suite and Compose checks on native Linux. See the
 
 ## Authentication and session management
 
+IP-009 is **COMPLETED AND MERGED**. See [PR #10, Owner Approval and mandatory CI evidence](../project/decision-register.md#ip-009-owner-decisions).
+
 Run `make secrets` before rebuilding an existing installation. It only creates missing development credentials. Use the same secret directory and Compose project for upgrades. Run `make up` for a fresh local stack. For an existing Compose installation, stop the stack with `docker compose down` during a maintenance window, then run `make up` to recreate the ingress network and apply migrations. Keep the existing volumes and secret directory. Alembic applies `0002_authentication` after `0001_foundation`. An empty installation can downgrade to `0001_foundation` with writers stopped. The migration refuses downgrade after bootstrap or if any accounts exist.
 
 Create the first Owner from a trusted terminal after the migration completes.
@@ -167,7 +169,28 @@ Email validation uses local syntax checks, trims surrounding whitespace, case-fo
 
 [Security Design](../architecture/security-design.md#rate-limiting-and-secrets) defines the Redis token bucket rates and bursts. IPv4 uses the mapped or native address; IPv6 uses a /64 to group temporary addresses on one subnet while preserving independence across subnets. Redis outages produce bounded 503 errors. Nginx forwards logout to an internal fallback only when the trusted API cannot reach Redis. This fallback uses a separate Nginx per-address limit of one request per second with five excess requests permitted, then the same PostgreSQL revocation. Forwarding and fallback headers are overwritten at Nginx and trusted only for its configured peer address.
 
-For verification, run `uv run --locked pytest backend/tests/test_auth_security.py` and `make test-integration`. On a fresh disposable Compose project with signup explicitly enabled, run `uv run --locked python scripts/auth_smoke.py --project <project> --origin <loopback-origin>`. This smoke initializes the project, creates synthetic accounts and stops and restarts its Redis container. Add `--upstream-outage` to pause, resume, stop and restart the disposable API and verify both proxy failure paths. For an isolated HTTPS binding, pass its trusted test CA via `--ca`. The protected-user dependency is exercised through a test-only route. Browser sign-in and cross-tab coordination, representative NAT traffic, and production TLS and deployment verification belong to subsequent stages.
+For verification, run `uv run --locked pytest backend/tests/test_auth_security.py` and `make test-integration`. On a fresh disposable Compose project with signup explicitly enabled, run `uv run --locked python scripts/auth_smoke.py --project <project> --origin <loopback-origin>`. This smoke initializes the project, creates synthetic accounts and stops and restarts its Redis container. Add `--upstream-outage` to pause, resume, stop and restart the disposable API and verify both proxy failure paths. For an isolated HTTPS binding, pass its trusted test CA via `--ca`. The smoke also exercises the live protected account and workspace routes. Browser sign-in and cross-tab coordination, representative NAT traffic, and production TLS and deployment verification belong to subsequent stages.
+
+## Users and workspaces
+
+The [account and workspace API](../architecture/api-design.md#endpoint-inventory) rechecks the active IP-009 account and session family for each request and consumes one protected rate-limit admission. Auth and workspace operations own sequential, bounded PostgreSQL transactions. The workspace Owner scope comes from the authenticated account. Queries include the owner predicate in SQL, including the rename lock and update. Future child-resource queries can correlate their workspace ID to the same owner scope. The workspace PATCH accepts only `name`. It returns after commit and serializes concurrent renames with a row lock. Repeating the current name preserves both timestamps. Conflicting rename values take effect in lock order. If a response is lost, read the current workspace before deciding whether to repeat an update.
+
+Provision a separate API-only secret file `infrapulse_cursor_key` via `make secrets` before rebuilding. Use at least 32 cryptographically random bytes encoded as unpadded base64url and a common value across API replicas. Keep it separate from JWT, refresh and other service secrets. Preserve it securely across a restart to preserve the remaining lifetime of issued cursors. To rotate it, replace it on all replicas in a coordinated restart. Previously issued cursors then return `400 invalid_cursor` and clients restart from page one. Rotation leaves session credentials valid. The 15-minute TTL starts at the initial list request. Continuations remain valid for the original TTL and reauthorize on each page. The first-page timestamp bounds new records and PostgreSQL supplies current data within that bound.
+
+Apply `0003_workspace_access` through the usual migrator with `make migrate` before serving IP-010 API traffic. `make up` applies pending migrations as part of the development startup. The revision adds column SELECT privileges for workspace projection and ownership predicates, and UPDATE for `name` and `updated_at`. The existing INSERT privilege supports account bootstrap and signup. The runtime role has no workspace DELETE, ownership/ID/creation time UPDATE or DDL rights. The owner FK and `(owner_user_id, id)` index are preserved. For rollback, stop new API writers and use a compatible pre-IP-010 API image with `alembic downgrade 0002_authentication` in the migration service. This revokes the added grants and preserves account, workspace and session data.
+
+Run the backend and migration tests with `uv run --locked pytest`. For runtime verification, use a fresh disposable project with a distinct `COMPOSE_PROJECT_NAME`, `INFRAPULSE_SECRETS_DIR`, available `INFRAPULSE_PORT`, non-overlapping `INFRAPULSE_INGRESS_SUBNET` and matching `INFRAPULSE_INGRESS_DYNAMIC_RANGE` and `INFRAPULSE_INGRESS_PROXY_IP`. Set `INFRAPULSE_REGISTRATION_ENABLED=true` on this fixture. Set `INFRAPULSE_BASE_URL` to its loopback origin for the infrastructure smoke.
+
+```bash
+make config up migrate smoke browser-container
+docker compose exec -T nginx nginx -t
+docker compose run --rm --no-deps -T migrate alembic heads
+docker compose run --rm --no-deps -T migrate alembic check
+uv run --locked python scripts/auth_smoke.py --project "$COMPOSE_PROJECT_NAME" \
+  --origin "$INFRAPULSE_BASE_URL" --upstream-outage
+```
+
+This smoke bootstraps the installation, registers a second account, tests both owners through Nginx, refreshes the session and checks post-logout refusal. Stop and remove only the volumes and services labeled for the disposable project after verification. Later tasks verify child resources and operational workflows. Stage 06 covers the product UI.
 
 ## CI
 

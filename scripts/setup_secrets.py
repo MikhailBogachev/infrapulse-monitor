@@ -36,6 +36,7 @@ def main() -> None:
         json.dumps({"active": "initial", "keys": {"initial": token_urlsafe(32)}}),
     )
     create_secret(directory / "infrapulse_refresh_key", token_urlsafe(32))
+    create_secret(directory / "infrapulse_cursor_key", token_urlsafe(32))
 
 
 if __name__ == "__main__":
