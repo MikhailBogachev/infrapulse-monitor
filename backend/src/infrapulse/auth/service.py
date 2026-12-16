@@ -1,6 +1,3 @@
-import asyncio
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from http import HTTPStatus
@@ -9,9 +6,8 @@ from uuid import uuid4
 
 import structlog
 from psycopg.errors import UniqueViolation
-from sqlalchemy import select, text
-from sqlalchemy.exc import DBAPIError, IntegrityError
-from sqlalchemy.exc import TimeoutError as DatabaseTimeout
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from infrapulse.api.problems import ApplicationError
@@ -25,32 +21,9 @@ from infrapulse.auth.models import (
 from infrapulse.auth.passwords import Passwords
 from infrapulse.auth.schemas import Account, Credentials
 from infrapulse.auth.tokens import AccessIdentity, Tokens
+from infrapulse.database import bounded_transaction
 
 log = structlog.get_logger()
-
-
-# At most two transactions per request, leaving 2.5s of the proxy's 5s for Redis and hashing.
-TRANSACTION_SECONDS = 1.25
-
-
-@asynccontextmanager
-async def auth_transaction(session: AsyncSession) -> AsyncIterator[None]:
-    try:
-        async with asyncio.timeout(TRANSACTION_SECONDS), session.begin():
-            await session.execute(
-                text(
-                    "SELECT set_config('lock_timeout', '650ms', true), "
-                    "set_config('statement_timeout', '950ms', true)"
-                )
-            )
-            yield
-    except TimeoutError:
-        raise DatabaseTimeout("Authentication transaction timed out") from None
-    except DBAPIError as exc:
-        # lock_not_available and query_canceled may arrive via different DBAPI wrappers.
-        if getattr(exc.orig, "sqlstate", None) not in {"55P03", "57014"}:
-            raise
-        raise DatabaseTimeout("Authentication statement timed out") from None
 
 
 @dataclass(frozen=True)
@@ -85,7 +58,7 @@ async def bootstrap(
     session: AsyncSession, passwords: Passwords, credentials: Credentials
 ) -> UserAccount:
     password_hash = await passwords.hash(credentials.password.get_secret_value())
-    async with auth_transaction(session):
+    async with bounded_transaction(session):
         state = (
             await session.scalars(
                 select(InstallationState).where(InstallationState.id == 1).with_for_update()
@@ -110,7 +83,7 @@ class Authentication:
     async def registration_available(self, session: AsyncSession) -> bool:
         if not self.registration_enabled:
             return False
-        async with auth_transaction(session):
+        async with bounded_transaction(session):
             return (
                 await session.scalars(
                     select(InstallationState.bootstrap_completed).where(InstallationState.id == 1)
@@ -131,7 +104,7 @@ class Authentication:
         # and the operator-managed signup setting is constant for this API process.
         password_hash = await self.passwords.hash(credentials.password.get_secret_value())
         try:
-            async with auth_transaction(session):
+            async with bounded_transaction(session):
                 user = await create_owned_account(
                     session, credentials.email, password_hash, datetime.now(UTC)
                 )
@@ -149,7 +122,7 @@ class Authentication:
         return user
 
     async def login(self, session: AsyncSession, credentials: Credentials) -> SessionCredentials:
-        async with auth_transaction(session):
+        async with bounded_transaction(session):
             owner = (
                 await session.execute(
                     select(UserAccount.id, UserAccount.password_hash).where(
@@ -165,7 +138,7 @@ class Authentication:
             raise invalid_credentials()
         upgraded = await self.passwords.hash(password) if rehash else None
 
-        async with auth_transaction(session):
+        async with bounded_transaction(session):
             user = await session.get(
                 UserAccount,
                 owner.id,
@@ -217,7 +190,7 @@ class Authentication:
         issued = None
         reused = False
         if digest is not None:
-            async with auth_transaction(session):
+            async with bounded_transaction(session):
                 family = await self.lock_family(session, digest)
                 if family is not None and family.revoked_at is None:
                     # READ COMMITTED gives this read a new snapshot after acquiring the family lock.
@@ -256,7 +229,7 @@ class Authentication:
         digest = self.tokens.refresh_digest(value)
         revoked = False
         if digest is not None:
-            async with auth_transaction(session):
+            async with bounded_transaction(session):
                 family = await self.lock_family(session, digest)
                 if family is not None and family.revoked_at is None:
                     revoke(family, "logout", datetime.now(UTC))
@@ -265,7 +238,7 @@ class Authentication:
             log.info("auth_session_revoked")
 
     async def active_user(self, session: AsyncSession, identity: AccessIdentity) -> Account | None:
-        async with auth_transaction(session):
+        async with bounded_transaction(session):
             row = (
                 await session.execute(
                     select(UserAccount.id, UserAccount.email, UserAccount.created_at)

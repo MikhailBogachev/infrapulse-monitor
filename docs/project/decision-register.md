@@ -176,4 +176,6 @@ On **2026-12-13**, the owner reviewed the IP-009 Review Corrections report and r
 | Argon2id Reference Host Verification | DEFERRED TO STAGE 07 | The owner approved moving verification on the reference Linux host to [Stage 07 — Testing & Quality Assurance](roadmap.md#stage-07-argon2id). The [macOS arm64 measurements](../development/setup.md#authentication-and-session-management) are preliminary and do not establish production performance. |
 | Implementation Walkthrough | PAUSED | The owner paused the walkthrough. It does not block IP-009 closure. |
 
-IP-009 remains **IN PROGRESS**. The [development workflow](../development/workflow.md#lean-development-workflow) still requires final diff review, commit, pull request and mandatory CI. Merge awaits explicit owner approval.
+IP-009 is **COMPLETED AND MERGED**. The owner accepted RV-009-01–RV-009-05 and gave Final Owner Approval. [PR #10](https://github.com/MikhailBogachev/infrapulse-monitor/pull/10) merged at 2026-12-13T06:11:53Z as `36c5497301af8f73512b5d20b845e00d9a797ceb`. The reviewed implementation was `a534277333dcbac7587c194cfb55cd21964e8eb9`. [Mandatory CI run 49074180343](https://github.com/MikhailBogachev/infrapulse-monitor/actions/runs/49074180343) passed 5/5 jobs. The local backend regression passed 55 unit and 25 integration tests. Local main synchronized at closure.
+
+The owner authorized IP-010. Stage 05, M1 and IP-010 are **IN PROGRESS**.

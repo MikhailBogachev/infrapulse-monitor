@@ -7,7 +7,7 @@ from urllib.parse import quote, urlsplit
 from pydantic import AfterValidator, Field, SecretStr, StringConstraints, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict, SettingsError
 
-from infrapulse.auth.keys import AuthKeys
+from infrapulse.auth.keys import AuthKeys, decode_key
 
 Role = Literal["api", "worker", "scheduler", "broker", "migration", "bootstrap"]
 
@@ -53,6 +53,7 @@ class Settings(BaseSettings):
     registration_enabled: bool = False
     jwt_keyring: SecretStr | None = None
     refresh_key: SecretStr | None = None
+    cursor_key: SecretStr | None = None
 
     @classmethod
     def load(cls, role: Role | None = None) -> "Settings":
@@ -66,7 +67,7 @@ class Settings(BaseSettings):
 
     def require(self, role: Role) -> None:
         required = {
-            "api": ("db_password", "redis_password", "jwt_keyring", "refresh_key"),
+            "api": ("db_password", "redis_password", "jwt_keyring", "refresh_key", "cursor_key"),
             "worker": ("db_password", "broker_password"),
             "scheduler": ("db_password", "broker_password"),
             "broker": ("broker_password",),
@@ -81,7 +82,7 @@ class Settings(BaseSettings):
                 )
         if role == "api":
             self.browser_origin()
-            self.auth_keys()
+            self.pagination_key()
 
     def auth_keys(self) -> AuthKeys:
         if self.jwt_keyring is None or self.refresh_key is None:
@@ -89,6 +90,18 @@ class Settings(BaseSettings):
         return AuthKeys.load(
             self.jwt_keyring.get_secret_value(), self.refresh_key.get_secret_value()
         )
+
+    def pagination_key(self) -> bytes:
+        keys = self.auth_keys()
+        try:
+            if self.cursor_key is None:
+                raise ValueError
+            key = decode_key(self.cursor_key.get_secret_value())
+            if key == keys.refresh or key in keys.signing.values():
+                raise ValueError
+        except ValueError:
+            raise RuntimeError("Invalid cursor key material") from None
+        return key
 
     def browser_origin(self) -> str:
         value = self.public_origin

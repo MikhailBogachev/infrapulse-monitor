@@ -10,7 +10,7 @@ from pydantic import SecretStr
 @pytest.mark.parametrize(
     ("role", "credentials"),
     [
-        ("api", ("DB_PASSWORD", "REDIS_PASSWORD", "JWT_KEYRING", "REFRESH_KEY")),
+        ("api", ("DB_PASSWORD", "REDIS_PASSWORD", "JWT_KEYRING", "REFRESH_KEY", "CURSOR_KEY")),
         ("worker", ("DB_PASSWORD", "BROKER_PASSWORD")),
         ("scheduler", ("DB_PASSWORD", "BROKER_PASSWORD")),
         ("broker", ("BROKER_PASSWORD",)),
@@ -37,7 +37,7 @@ def test_role_configuration(
     assert config.environment == "testing"
     assert "synthetic-password-marker" not in repr(config) + config.model_dump_json()
     if role != "api":
-        assert config.jwt_keyring is config.refresh_key is None
+        assert config.jwt_keyring is config.refresh_key is config.cursor_key is None
 
 
 @pytest.mark.parametrize(

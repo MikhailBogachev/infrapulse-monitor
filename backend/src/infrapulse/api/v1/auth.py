@@ -12,7 +12,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as DatabaseTimeout
 from starlette.responses import Response as StarletteResponse
 
-from infrapulse.api.dependencies import DatabaseSession
+from infrapulse.api.dependencies import DatabaseSession, database_unavailable
 from infrapulse.api.problems import ApplicationError, problem_response
 from infrapulse.auth.rate_limit import Lane, enforce_rate
 from infrapulse.auth.schemas import (
@@ -68,13 +68,6 @@ def check_browser_request(request: Request, origin: str) -> None:
         )
 
 
-def database_unavailable() -> ApplicationError:
-    log.warning("auth_database_unavailable")
-    return ApplicationError(
-        HTTPStatus.SERVICE_UNAVAILABLE, "dependency_unavailable", "Try again later."
-    )
-
-
 class BrowserAuthRoute(APIRoute):
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, StarletteResponse]]:
         handle = super().get_route_handler()
@@ -85,7 +78,7 @@ class BrowserAuthRoute(APIRoute):
             try:
                 return await handle(request)
             except (OperationalError, DatabaseTimeout):
-                raise database_unavailable() from None
+                raise database_unavailable("auth_database_unavailable") from None
 
         return route
 
@@ -136,7 +129,7 @@ async def current_user(
             try:
                 user = await service.active_user(session, identity)
             except (OperationalError, DatabaseTimeout):
-                raise database_unavailable() from None
+                raise database_unavailable("auth_database_unavailable") from None
             if user is not None:
                 await rate(request, "protected", str(user.id))
                 return user

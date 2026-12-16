@@ -39,7 +39,7 @@ Resource paths derive workspace from the scoped database join. Collection and cr
 | Shape | Fields and invariants |
 |---|---|
 | Credentials / Account / Access | Credentials `{email, password}`. Account `{id,email,created_at}`. Access `{access_token,token_type:"bearer",expires_in:900}`. Cookie is set separately. |
-| Workspace | `{id,name,created_at,updated_at}`. |
+| Workspace | `{id,name,created_at,updated_at}`. Rename accepts only a nonblank UTF-8 `name` without NUL and stores it as supplied. Repeating the current name preserves `updated_at`. Each changed name advances `updated_at` and preserves `created_at`. |
 | MonitorInput | `{name,url,method,interval_seconds,timeout_seconds,failure_threshold,recovery_threshold}`. Name and URL required on create. GET/HEAD default GET, interval 30–86400 default 60, timeout 1–30 default 10 and capped by interval, positive thresholds default 3/2. PATCH validates the complete merged object. Read-only state, diagnostics and ownership are forbidden in update input. |
 | MonitorSummary / Monitor | Summary `{id,workspace_id,name,state,next_check_at,latest_manual_execution}` with nullable schedule and execution summary. Detail adds MonitorInput values, `configuration_version,created_at,updated_at`. PAUSED returns null next due. The detail GET supports polling of progress alongside metrics/history. |
 | Execution / Observation | Execution `{id,monitor_id,origin,status,accepted_at,due_at,started_at,ended_at,diagnostic_code,result}`. Result nullable, with `{execution_id,monitor_id,origin,completed_at,outcome,duration_us,http_status,diagnostic_code,metrics_eligible,stale_reason}`. Origin is SCHEDULED or MANUAL, outcome is SUCCESS/FAILURE/TIMEOUT/ERROR. Execution-only SKIPPED and INTERRUPTED remain observable as dispositions. |
@@ -55,6 +55,10 @@ Verify settings errors without changing accepted configuration. Apply PATCH unde
 
 List envelopes are `{items,next_cursor}`. Default page size 50, maximum 100, and empty collections return an empty array with null cursor. Order observations by `(completed_at, execution_id)`, incidents by `(opened_at, id)`, deliveries by `(created_at,id)`, all descending. Workspaces and monitors use ascending ID order. Apply exclusive keyset continuation across equal timestamps with the UUID tie-breaker. Time filters use inclusive lower and exclusive upper bounds. History is clipped to the current retention window. A cursor binds its version, endpoint, subject, tenant, resource, filter fingerprint, first-page time bound, expiry and sort tuple with a MAC. Reject malformed, expired or mismatched cursors and reauthorize on every page. New polling starts from the first page. Continuations exclude newer observations by time fence and can reflect concurrent deletion, expiry, or changes in mutable filter values. No DB snapshot spans HTTP requests.
 
+The workspace list accepts `limit` (1–100, default 50) and an optional `cursor`. Its cursor expires 15 minutes after the first page. Continuations apply the same owner scope, a `created_at` cutoff from the first page and exclusive UUID continuation. The page size can change between requests. A new workspace created after the cutoff appears on a new traversal. Pages can reflect committed renames and deletions as well as late commits with timestamps at or before the cutoff.
+
+All four account and workspace operations require Bearer authorization and return `Cache-Control: no-store`. Absent and foreign workspace IDs produce the same `404 workspace_not_found` contract. The list returns `400 invalid_cursor` for invalid, expired or context-mismatched continuation. A missing or invalid Bearer JWT returns `401 invalid_access_token` with `WWW-Authenticate: Bearer`.
+
 ## Error contract
 
 Use RFC 9457 Problem Details with media type `application/problem+json`, stable local `type` URI, `title`, HTTP `status`, safe English `detail`, opaque `instance` request reference, `code` and optional `errors: [{field,code,message}]`. Provide the code/field extensions in OpenAPI. Never reflect raw exception text, input secrets or foreign resource existence.
@@ -66,6 +70,7 @@ Use RFC 9457 Problem Details with media type `application/problem+json`, stable 
 | 403 | Closed signup, origin/CSRF violation or an operation explicitly forbidden to an authenticated principal in scope. |
 | 404 | Absent, tombstoned or foreign resource, or expired execution record. |
 | 409 | Monitor busy/paused for manual run, stale configuration precondition, conflicting settings state or generic account conflict. |
+| 413 | A workspace PATCH body exceeds the Nginx request body limit (1 MiB in the bundled configuration). Nginx returns `content_too_large` with `Cache-Control: no-store` and a request correlation instance before forwarding the request. |
 | 422 | Invalid body, field relation, filter or rejected deterministic URL policy. No changes saved. |
 | 429 | Rate policy reached, with actionable `Retry-After`. |
 | 503 | Dependency or lifecycle guard unavailable within budget. Retry safety depends on operation and authoritative outcome. |

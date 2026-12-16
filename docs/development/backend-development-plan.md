@@ -11,8 +11,9 @@
 | Stage 05 and M1 — Application Foundation | IN PROGRESS |
 | IP-008-P0 | COMPLETED AND MERGED |
 | IP-008 | COMPLETED AND MERGED · PR #9 |
-| IP-009 | IN PROGRESS |
-| IP-010–IP-020 | PENDING |
+| IP-009 | COMPLETED AND MERGED · PR #10 |
+| IP-010 | IN PROGRESS |
+| IP-011–IP-020 | PENDING |
 | Stage 06–09 | PENDING |
 
 This plan defines the order, acceptance and evidence for Stage 05. The [PRD](../product/prd.md), [SRS](../product/srs.md), [business rules](../product/business-rules.md), [acceptance criteria](../product/acceptance-criteria.md), [backlog](../product/product-backlog.md) and [system design](../architecture/system-architecture.md) govern the implementation. See [Stage 04 setup](setup.md), the [six accepted experiments](technical-spikes.md) and [IP-007 Final Owner Acceptance](../project/decision-register.md#ip-007-verification) for the verified starting point.
@@ -105,7 +106,7 @@ IP-008 received Owner Approval and merged in PR #9.
 
 ### IP-009 — Authentication & Session Management
 
-The [owner accepted the technical corrections](../project/decision-register.md#ip-009-owner-decisions) on 2026-12-13. IP-009 remains IN PROGRESS pending final diff review, commit, PR, mandatory CI and an owner-approved merge. See [approved settings and Stage 07 verification](#ip-009-authentication-settings).
+IP-009 is **COMPLETED AND MERGED** in PR #10. The [owner approved the final implementation and confirmed mandatory CI passed 5/5](../project/decision-register.md#ip-009-owner-decisions). See [approved settings and Stage 07 verification](#ip-009-authentication-settings).
 
 Use the [approved identity and session design](../architecture/security-design.md#identity-and-sessions) for protected local bootstrap, registration policy, Argon2id, JWT, refresh, reuse detection, logout, cookies, CSRF and authentication rate limits. Add only the minimum account, workspace and ownership schema needed for atomic bootstrap and signup.
 
@@ -113,13 +114,13 @@ Use the [approved identity and session design](../architecture/security-design.m
 - Verify 15-minute access JWTs, seven-day refresh expiry per issuance, rotation, concurrent reuse and logout. Revocation takes effect on subsequent authorization via the current family/user check; work already authorized may finish under its business transaction.
 - Verify exact origin, JSON and CSRF header enforcement, host-only HttpOnly and SameSite=Strict cookie with Secure on HTTPS and correct path, no-store responses, bounded rate limits and dependency failures, and redaction of credentials and tokens. Use the existing Redis policy and logout fallback in Security Design.
 
-See the [authentication operator guide](setup.md#authentication-and-session-management) for settings, session behavior and verification, and the [IP-009 evidence](../product/requirements-traceability-matrix.md#ip-009-implementation-evidence) for the applicable requirements and remaining checks. Migration `0002_authentication` extends the foundation. The protected dependency is exercised by integration fixtures until IP-010 supplies live protected routes.
+See the [authentication operator guide](setup.md#authentication-and-session-management) for settings, session behavior and verification, and the [IP-009 evidence](../product/requirements-traceability-matrix.md#ip-009-implementation-evidence) for the applicable requirements and remaining checks. Migration `0002_authentication` extends the foundation. IP-010 uses its protected dependency for live account and workspace routes.
 
 <a id="ip-010"></a>
 
 ### IP-010 — Users & Workspaces
 
-Provide the read-only self endpoint, owned workspace list/detail and rename, scoped authorization dependencies and DB integrity. Reuse IP-009 ownership. Workspace deletion is the IP-019 offline lifecycle; MVP ownership is immutable.
+The read-only self endpoint and workspace list, detail and rename routes use [the approved API contract](../architecture/api-design.md#endpoint-inventory) and IP-009 ownership. IP-019 owns the offline workspace deletion lifecycle. MVP ownership is immutable. See [workspace operation and migration](setup.md#users-and-workspaces) and the [IP-010 evidence](../product/requirements-traceability-matrix.md#ip-010-implementation-evidence).
 
 - Verify self and allowed workspace access, tenant-scoped reads and mutations, DB constraints, rejection of installation settings through the workspace API, and indistinguishable missing/foreign resources.
 - Exercise workspace ID, resource ID and cursor substitution with at least two users and two independent workspaces. Propagate the same tenant scope to later modules and worker jobs.
@@ -334,7 +335,7 @@ Use existing decisions for the local operator bootstrap, refresh family locking 
 | Header resource and DNS preparation budgets | IP-013 | Header-only probe with no body download, separate bounded DNS preparation and configured target deadline | No within approved phase model | Before transport tests |
 | Execution lease, process deadlines and settlement/shutdown margins | IP-014 | Lease never authorizes overlap; hard deadline covers preparation, request and settlement; require exact termination proof | No for tuning within design | Before native Linux lifecycle tests |
 | Dispatch and recovery batch/capacity settings | IP-015 | Approved initial tick and deadline, fairness, bounded passes and no catch-up probe storm | No for operational tuning | Before scheduler concurrency tests |
-| Cursor expiry duration | IP-010 | Signed, scoped and expiring keyset cursors, shared by later list/history routes | No for operational tuning | Before first list endpoint |
+| Cursor expiry duration | IP-010 | 15 minutes from the first workspace page, with no extension on continuation | No for operational tuning | Set in IP-010 |
 | Future partition creation horizon | IP-016/019 | Six-hour UTC partitions, no default partition, startup coverage; hourly maintenance and approved expiry | No for operational tuning | Initial coverage before IP-016 settlement, rolling horizon before IP-019 maintenance |
 
 Escalate any change to approved product behavior or architecture to the owner. Later tasks can select implementation details within the recorded constraints.

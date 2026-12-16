@@ -33,6 +33,7 @@ SAFE_EVENTS = frozenset(
         "scheduler_child_exited",
         "scheduler_shutdown",
         "smoke_completed",
+        "workspace_database_unavailable",
     }
 )
 

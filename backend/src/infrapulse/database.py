@@ -1,4 +1,10 @@
-from sqlalchemy import Engine, MetaData, create_engine
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from sqlalchemy import Engine, MetaData, create_engine, text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as DatabaseTimeout
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -9,7 +15,7 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from infrapulse.config import Settings
 
-SCHEMA_HEAD = "0002_authentication"
+SCHEMA_HEAD = "0003_workspace_access"
 
 
 class Base(DeclarativeBase):
@@ -48,3 +54,27 @@ def make_sync_sessions(settings: Settings) -> tuple[Engine, sessionmaker[Session
         connect_args={"connect_timeout": 3, "options": "-c statement_timeout=3000 -c timezone=UTC"},
     )
     return engine, sessionmaker(engine, expire_on_commit=False)
+
+
+# At most two transactions per request, leaving 2.5s of the proxy's 5s for Redis and hashing.
+TRANSACTION_SECONDS = 1.25
+
+
+@asynccontextmanager
+async def bounded_transaction(session: AsyncSession) -> AsyncIterator[None]:
+    try:
+        async with asyncio.timeout(TRANSACTION_SECONDS), session.begin():
+            await session.execute(
+                text(
+                    "SELECT set_config('lock_timeout', '650ms', true), "
+                    "set_config('statement_timeout', '950ms', true)"
+                )
+            )
+            yield
+    except TimeoutError:
+        raise DatabaseTimeout("Database transaction timed out") from None
+    except DBAPIError as exc:
+        # lock_not_available and query_canceled may arrive via different DBAPI wrappers.
+        if getattr(exc.orig, "sqlstate", None) not in {"55P03", "57014"}:
+            raise
+        raise DatabaseTimeout("Database statement timed out") from None
