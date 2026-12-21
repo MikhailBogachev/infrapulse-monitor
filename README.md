@@ -8,7 +8,7 @@ Open-source, self-hosted infrastructure and API monitoring platform with a web i
 - Stage 02 — System Design is COMPLETED AND APPROVED.
 - Stage 03 — UI/UX is COMPLETED AND APPROVED.
 - Stage 04 — Development Setup is COMPLETED AND APPROVED.
-- Stage 05 — Backend and M1 — Application Foundation are IN PROGRESS under the [approved Backend Development Plan](docs/development/backend-development-plan.md).
+- Stage 05 — Backend and M2 — Secure Monitoring Foundation are IN PROGRESS under the [approved Backend Development Plan](docs/development/backend-development-plan.md).
 - IP-000 — Project Context Initialization is accepted.
 - IP-001 — Project Initialization Baseline Corrections is complete and merged.
 - IP-002 — Product Discovery Decision Review is approved.
@@ -17,7 +17,7 @@ Open-source, self-hosted infrastructure and API monitoring platform with a web i
 - IP-005 — System Design and Architecture is COMPLETED AND APPROVED.
 - IP-006 — UI/UX Design is COMPLETED AND APPROVED.
 - IP-007 — Development Environment Setup is COMPLETED AND MERGED. See [IP-007 Final Owner Acceptance](docs/project/decision-register.md#ip-007-verification).
-- IP-008-P0 — Backend Development Planning is COMPLETED AND MERGED. [IP-008 — Backend Foundation & Persistence](docs/development/backend-development-plan.md#ip-008) is COMPLETED AND MERGED in PR #9. [IP-009 — Authentication & Session Management](docs/development/backend-development-plan.md#ip-009) is COMPLETED AND MERGED in PR #10. [IP-010 — Users & Workspaces](docs/development/backend-development-plan.md#ip-010) is IN PROGRESS.
+- IP-008-P0 — Backend Development Planning is COMPLETED AND MERGED. [IP-008 — Backend Foundation & Persistence](docs/development/backend-development-plan.md#ip-008) is COMPLETED AND MERGED in PR #9. [IP-009 — Authentication & Session Management](docs/development/backend-development-plan.md#ip-009) is COMPLETED AND MERGED in PR #10. M1 — Application Foundation is COMPLETED. [IP-010 — Users & Workspaces](docs/project/decision-register.md#ip-010-closure) is COMPLETED AND MERGED in PR #11 with all five required CI jobs passing. [IP-011 — Monitor Management](docs/development/backend-development-plan.md#ip-011) is IN PROGRESS.
 
 ## Development setup
 

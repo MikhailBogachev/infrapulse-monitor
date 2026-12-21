@@ -44,6 +44,7 @@ class NotReadyStatus(BaseModel):
 def create_app(settings: Settings | None = None) -> FastAPI:
     from infrapulse.api.v1 import create_router
     from infrapulse.api.v1.auth import router as auth_router
+    from infrapulse.api.v1.monitors import router as monitor_router
     from infrapulse.api.v1.workspaces import router as workspace_router
     from infrapulse.auth.service import Authentication
 
@@ -79,7 +80,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="InfraPulse", version="0.1.0", lifespan=lifespan)
     app.state.settings = config
-    app.state.workspace_pagination = WorkspacePagination(config.pagination_key())
+    app.state.pagination_key = config.pagination_key()
+    app.state.workspace_pagination = WorkspacePagination(app.state.pagination_key)
     app.state.public_origin = origin
     app.add_middleware(RequestCorrelation)
     if config.trusted_proxy is not None:
@@ -90,6 +92,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     router = create_router()
     router.include_router(auth_router)
     router.include_router(workspace_router)
+    router.include_router(monitor_router)
     app.include_router(router)
     original_openapi = app.openapi
 

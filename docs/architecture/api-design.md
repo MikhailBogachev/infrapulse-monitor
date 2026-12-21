@@ -18,7 +18,8 @@ All paths below use `/api/v1` except probes. Publish FastAPI OpenAPI with Pydant
 | GET, PATCH `/workspaces/{id}` | Owner | `200 Workspace`. PATCH accepts `{name}` only. Bootstrap/signup provisions workspaces. Authorized workspace destruction is an offline operator procedure for retention. |
 | GET `/monitors?workspace_id=…` | Owner | `200 Page<MonitorSummary>`. Optional `state` filter. |
 | POST `/monitors` | Owner | `{workspace_id, ...MonitorInput} → 201 Monitor`, with Location. |
-| GET, PATCH, DELETE `/monitors/{id}` | Owner | `200 Monitor` for read or partial configuration edit. DELETE gives 204 after scoped removal. |
+| GET, PATCH `/monitors/{id}` | Owner | `200 Monitor` for read or partial configuration edit. |
+| DELETE `/monitors/{id}` | Owner | IP-019 exposes this operation with 204 after scoped atomic removal. |
 | POST `/monitors/{id}/pause`, `/monitors/{id}/resume` | Owner | `{} → 200 Monitor`. Repeating an already applied action returns current state without a new lifecycle transition. |
 | POST `/monitors/{id}/checks` | Owner | `{} → 202 Execution`, with Location to execution detail. Paused or busy gives 409 and an acceptance limit gives 429. |
 | GET `/monitors/{id}/checks` | Owner | `200 Page<Observation>` for completed history. Filters `from`, `to`, `origin` and `outcome`. |
@@ -57,6 +58,10 @@ List envelopes are `{items,next_cursor}`. Default page size 50, maximum 100, and
 
 The workspace list accepts `limit` (1–100, default 50) and an optional `cursor`. Its cursor expires 15 minutes after the first page. Continuations apply the same owner scope, a `created_at` cutoff from the first page and exclusive UUID continuation. The page size can change between requests. A new workspace created after the cutoff appears on a new traversal. Pages can reflect committed renames and deletions as well as late commits with timestamps at or before the cutoff.
 
+The monitor list uses the same page size and 15-minute expiry as the workspace list. Its cursor binds the owner, workspace, list endpoint and optional monitor state filter. Pages use an exclusive UUID continuation and retain the first-page `created_at` cutoff. Each page rechecks ownership. State filter membership can change between requests.
+
+Monitor operations require Bearer authorization and return `Cache-Control: no-store`. Missing or foreign workspaces on list/create return `404 workspace_not_found`. Missing or foreign monitors on detail/mutations return `404 monitor_not_found`. IP-011 returns null for `latest_manual_execution` pending IP-015 and exposes configuration, state and cadence metadata. IP-016 adds incident effects for target changes. Save-time checks apply the default deterministic URL policy. Runtime approval requires the IP-013 destination checks.
+
 All four account and workspace operations require Bearer authorization and return `Cache-Control: no-store`. Absent and foreign workspace IDs produce the same `404 workspace_not_found` contract. The list returns `400 invalid_cursor` for invalid, expired or context-mismatched continuation. A missing or invalid Bearer JWT returns `401 invalid_access_token` with `WWW-Authenticate: Bearer`.
 
 ## Error contract
@@ -70,7 +75,7 @@ Use RFC 9457 Problem Details with media type `application/problem+json`, stable 
 | 403 | Closed signup, origin/CSRF violation or an operation explicitly forbidden to an authenticated principal in scope. |
 | 404 | Absent, tombstoned or foreign resource, or expired execution record. |
 | 409 | Monitor busy/paused for manual run, stale configuration precondition, conflicting settings state or generic account conflict. |
-| 413 | A workspace PATCH body exceeds the Nginx request body limit (1 MiB in the bundled configuration). Nginx returns `content_too_large` with `Cache-Control: no-store` and a request correlation instance before forwarding the request. |
+| 413 | A request body for workspace PATCH or monitor create, PATCH, pause or resume exceeds the Nginx request body limit (1 MiB in the bundled configuration). Nginx returns `content_too_large` with `Cache-Control: no-store` and a request correlation instance before forwarding the request. |
 | 422 | Invalid body, field relation, filter or rejected deterministic URL policy. No changes saved. |
 | 429 | Rate policy reached, with actionable `Retry-After`. |
 | 503 | Dependency or lifecycle guard unavailable within budget. Retry safety depends on operation and authoritative outcome. |

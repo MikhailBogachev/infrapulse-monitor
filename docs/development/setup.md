@@ -192,6 +192,26 @@ uv run --locked python scripts/auth_smoke.py --project "$COMPOSE_PROJECT_NAME" \
 
 This smoke bootstraps the installation, registers a second account, tests both owners through Nginx, refreshes the session and checks post-logout refusal. Stop and remove only the volumes and services labeled for the disposable project after verification. Later tasks verify child resources and operational workflows. Stage 06 covers the product UI.
 
+## Monitor management
+
+Start the local development stack with `make up`, or apply pending migrations to an existing development stack with `make migrate` before serving the new API. The migration head is `0004_monitor_management`. It preserves existing identity and workspace data and requires the standard API cursor secret. The runtime role can read monitors, create configurations, update lifecycle fields and write cadence epochs. Ownership, identity, creation date, tombstoning and deletion are outside runtime write grants. The downgrade is supported only with an empty monitor table.
+
+Use the [Bearer-protected monitor routes](../architecture/api-design.md#endpoint-inventory). Submit effective configuration changes with the current `expected_configuration_version` and reload after `409 stale_configuration`. A successful save means the URL passed syntax and deterministic checks under the default policy, with ports 80 and 443 and public IP literals. Runtime DNS validation, operator policy and connection admission belong to IP-013.
+
+| Operation | State | Configuration version, streaks and schedule |
+|---|---|---|
+| Create | PENDING | Version 1, zero streaks, active epoch with first due within one interval. |
+| Effective ordinary edit | Retain state | Advance version and clear both streaks. Interval edits open a new epoch. |
+| Effective URL edit while active | PENDING | Advance version and clear both streaks. Keep cadence unless the interval changes. |
+| Effective URL edit while paused | PAUSED | Advance version and clear both streaks. Next due remains null. |
+| Pause from active | PAUSED | Clear streaks, close the active epoch and open a paused epoch with null next due. |
+| Resume from paused | PENDING | Clear streaks and open an active epoch with first due within one interval. |
+| Repeated pause/resume or same-value edit | Retain state | Preserve the returned row, including version and timestamps. |
+
+First due times are distributed across the interval by monitor UUID. The API records cadence metadata. Actual dispatch and manual execution are delivered by IP-015. Incident updates on URL changes belong to IP-016. Full DELETE is delivered by IP-019.
+
+Run `make lint typecheck test test-integration` locally. The [disposable Compose procedure](#users-and-workspaces) runs the same smoke script through Nginx and now includes monitor validation, ownership, paging, versioning and lifecycle.
+
 ## CI
 
 [GitHub Actions](../../.github/workflows/ci.yml) runs on pull requests and pushes to main with read-only repository permissions and SHA-pinned actions. The backend and frontend jobs verify locked installations, lint, types and tests. Integration validates Compose, builds and starts the stack, runs migrations, checks browser and broker integration and runs the disposable PostgreSQL, RabbitMQ, HTTPX and execution-guard experiments. The Linux egress job runs the synthetic host-routing harness twice in fresh private namespaces. The separate Linux Compose topology job exercises the approved bridge layout and prefork worker with controlled targets. All five jobs passed in the [approved CI run](technical-spikes.md#approved-ci-evidence). The owner verified [main branch protection](workflow.md#main-branch-protection).
