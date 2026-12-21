@@ -8,12 +8,14 @@
 | Stage 00–04 | COMPLETED AND APPROVED |
 | IP-007 | COMPLETED AND MERGED |
 | Backend Development Plan and BP-001–BP-010 | APPROVED · 2026-11-30 |
-| Stage 05 and M1 — Application Foundation | IN PROGRESS |
+| Stage 05 and M2 — Secure Monitoring Foundation | IN PROGRESS |
+| M1 — Application Foundation | COMPLETED |
 | IP-008-P0 | COMPLETED AND MERGED |
 | IP-008 | COMPLETED AND MERGED · PR #9 |
 | IP-009 | COMPLETED AND MERGED · PR #10 |
-| IP-010 | IN PROGRESS |
-| IP-011–IP-020 | PENDING |
+| IP-010 | COMPLETED AND MERGED in PR #11. [Mandatory CI run 49795297186](https://github.com/MikhailBogachev/infrapulse-monitor/actions/runs/49795297186) passed 5/5 jobs. |
+| IP-011 | IN PROGRESS |
+| IP-012–IP-020 | PENDING |
 | Stage 06–09 | PENDING |
 
 This plan defines the order, acceptance and evidence for Stage 05. The [PRD](../product/prd.md), [SRS](../product/srs.md), [business rules](../product/business-rules.md), [acceptance criteria](../product/acceptance-criteria.md), [backlog](../product/product-backlog.md) and [system design](../architecture/system-architecture.md) govern the implementation. See [Stage 04 setup](setup.md), the [six accepted experiments](technical-spikes.md) and [IP-007 Final Owner Acceptance](../project/decision-register.md#ip-007-verification) for the verified starting point.
@@ -129,11 +131,13 @@ The read-only self endpoint and workspace list, detail and rename routes use [th
 
 ### IP-011 — Monitor Management
 
-Implement scoped CRUD, save-time deterministic target validation, pause/resume, configuration version, cadence metadata and lifecycle interfaces. Use the [monitor API](../architecture/api-design.md#schemas-and-conventions) and [approved lifecycle](../product/business-rules.md#monitor-lifecycle).
+Implement scoped creation, listing, detail and edits, save-time deterministic target validation, pause/resume, configuration version, cadence metadata and lifecycle interfaces. Use the [monitor API](../architecture/api-design.md#schemas-and-conventions) and [approved lifecycle](../product/business-rules.md#monitor-lifecycle).
 
 - Validate GET/HEAD with GET default, 30–86,400 s interval with 60 s default, and 1–30 s timeout with 10 s default and timeout at most the interval. Preserve the runtime contract of HTTP 200–299 success, mandatory TLS and disabled redirects. Validate positive representable thresholds with defaults of three failures and two recoveries. Reject unsupported fields and invalid merged edits.
-- Create PENDING, pause to PAUSED and resume to PENDING. Verify idempotent repeated actions, optimistic configuration version enforcement, streak reset and PD-016 for a target change while PAUSED. An active checked-address change enters PENDING; ordinary edits retain state. Verify the scoped CRUD contract and ensure deletion cannot discard incident history.
+- Create PENDING, pause to PAUSED and resume to PENDING. Verify idempotent repeated actions, optimistic configuration version enforcement, streak reset and PD-016 for a target change while PAUSED. An active checked-address change enters PENDING; ordinary edits retain state. Verify the scoped monitor API. Full deletion is implemented and exposed in IP-019 with atomic history removal.
 - IP-014 integrates start exclusion with lifecycle changes; IP-016 completes incident effects and IP-019 completes atomic history removal. Keep execution disabled and verify partial lifecycle behavior against controlled data until all linked product criteria are satisfied.
+
+See [operation and lifecycle](setup.md#monitor-management) and [implementation evidence](../product/requirements-traceability-matrix.md#ip-011-implementation-evidence).
 
 <a id="ip-012"></a>
 

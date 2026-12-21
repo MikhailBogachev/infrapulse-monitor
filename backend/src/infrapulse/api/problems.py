@@ -1,6 +1,6 @@
 from collections.abc import Mapping
 from http import HTTPStatus
-from typing import Any
+from typing import Any, is_typeddict
 
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
@@ -116,6 +116,8 @@ def public_field(route: object, location: tuple[str | int, ...]) -> str:
         if field == param.alias:
             return f"{source}.{param.alias}"
         model = param.field_info.annotation
+        if is_typeddict(model) and field in model.__annotations__:
+            return f"{source}.{field}"
         if isinstance(model, type) and issubclass(model, BaseModel):
             for name, info in model.model_fields.items():
                 alias = info.alias or name

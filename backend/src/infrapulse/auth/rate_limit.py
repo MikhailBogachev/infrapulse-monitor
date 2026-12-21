@@ -12,7 +12,9 @@ from infrapulse.api.problems import ApplicationError
 
 log = structlog.get_logger()
 
-Lane = Literal["registration", "register", "login", "refresh", "logout", "protected"]
+Lane = Literal[
+    "registration", "register", "login", "refresh", "logout", "protected", "monitor_write"
+]
 Bucket = tuple[str, int, int]  # key suffix, tokens per minute, burst
 
 # One Redis operation uses the Redis clock and reserves all buckets together. A key can
@@ -61,6 +63,8 @@ def source_identity(host: str | None) -> str:
 
 def buckets(lane: Lane, host: str | None, principal: str | None) -> list[Bucket]:
     source = source_identity(host)
+    if lane == "monitor_write":
+        return [(f"monitor:workspace:{principal}", 60, 15)]
     if lane == "protected":
         return [
             ("protected:all", 6000, 300),

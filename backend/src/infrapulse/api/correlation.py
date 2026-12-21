@@ -33,8 +33,8 @@ class RequestCorrelation:
                 status = int(message["status"])
                 path = scope["path"]
                 if (
-                    path.startswith(("/api/v1/auth/", "/api/v1/workspaces/"))
-                    or path in ("/api/v1/users/me", "/api/v1/workspaces")
+                    path.startswith(("/api/v1/auth/", "/api/v1/workspaces/", "/api/v1/monitors/"))
+                    or path in ("/api/v1/users/me", "/api/v1/workspaces", "/api/v1/monitors")
                     or getattr(request.state, "no_store", False)
                 ):
                     MutableHeaders(scope=message)["Cache-Control"] = "no-store"

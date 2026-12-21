@@ -1,4 +1,4 @@
-"""Exercise authentication and workspaces through Nginx in a disposable Compose project."""
+"""Exercise authentication, workspaces and monitors through Nginx in disposable Compose."""
 
 import argparse
 import json
@@ -17,7 +17,8 @@ AUTH_PATH = "/api/v1/auth"
 COOKIE = "infrapulse_refresh"
 SELF = "/api/v1/users/me"
 WORKSPACES = "/api/v1/workspaces"
-WORKSPACE_BODY_LIMIT = 1024 * 1024
+MONITORS = "/api/v1/monitors"
+EDGE_BODY_LIMIT = 1024 * 1024
 
 
 def compose(project: str, *args: str, secret_input: str | None = None) -> str:
@@ -87,12 +88,12 @@ def check_workspace_body_limit(
     client: httpx.Client, path: str, bearer: dict[str, str], workspace: dict[str, str]
 ) -> None:
     headers = bearer | {"Content-Type": "application/json"}
-    at_limit = json.dumps({"name": workspace["name"]}).encode().ljust(WORKSPACE_BODY_LIMIT)
+    at_limit = json.dumps({"name": workspace["name"]}).encode().ljust(EDGE_BODY_LIMIT)
     accepted = client.patch(path, content=at_limit, headers=headers)
     assert accepted.status_code == 200 and accepted.json() == workspace
 
     marker = "synthetic-oversized-rename"
-    above_limit = json.dumps({"name": marker}).encode().ljust(WORKSPACE_BODY_LIMIT + 1)
+    above_limit = json.dumps({"name": marker}).encode().ljust(EDGE_BODY_LIMIT + 1)
     rejected = client.patch(path, content=above_limit, headers=headers)
     check_edge(rejected, 413, "content_too_large")
     assert rejected.json()["detail"] == "The request body exceeds the allowed size."
@@ -100,6 +101,80 @@ def check_workspace_body_limit(
     persisted = client.get(path, headers=bearer)
     assert persisted.status_code == 200 and persisted.json() == workspace
     print("Workspace PATCH accepted 1 MiB and rejected 1 MiB + 1 byte without changing the row.")
+
+
+def check_monitors(
+    client: httpx.Client, owner: dict[str, str], other: dict[str, str], workspace_id: str
+) -> None:
+    params = {"workspace_id": workspace_id, "limit": 1}
+    check_edge(client.get(MONITORS, params=params), 401, "invalid_access_token")
+    payload = {"workspace_id": workspace_id, "name": "Synthetic", "url": "https://target.example"}
+    check_edge(client.post(MONITORS, headers=other, json=payload), 404, "workspace_not_found")
+    check_edge(
+        client.post(MONITORS, headers=owner, json=payload | {"url": "http://127.0.0.1"}),
+        422,
+        "validation_error",
+    )
+    created = client.post(MONITORS, headers=owner, json=payload)
+    assert created.status_code == 201 and created.headers["cache-control"] == "no-store"
+    before = created.json()
+    path = created.headers["location"]
+    assert path == f"{MONITORS}/{before['id']}"
+    assert before["state"] == "PENDING" and before["configuration_version"] == 1
+    assert (
+        client.post(MONITORS, headers=owner, json=payload | {"name": "Page two"}).status_code == 201
+    )
+    page = client.get(MONITORS, headers=owner, params=params).json()
+    assert len(page["items"]) == 1 and page["next_cursor"]
+    continued = client.get(MONITORS, headers=owner, params=params | {"cursor": page["next_cursor"]})
+    assert continued.status_code == 200 and continued.json()["next_cursor"] is None
+    assert len(continued.json()["items"]) == 1
+    check_edge(client.get(MONITORS, headers=other, params=params), 404, "workspace_not_found")
+    check_edge(
+        client.get(MONITORS, headers=other, params=params | {"cursor": page["next_cursor"]}),
+        400,
+        "invalid_cursor",
+    )
+    check_edge(client.get(path, headers=other), 404, "monitor_not_found")
+    check_edge(client.post(f"{path}/pause", headers=other, json={}), 404, "monitor_not_found")
+    assert client.get(path, headers=owner).json() == before
+
+    def check_oversized(method: str, url: str, body: dict[str, object]) -> None:
+        oversized = json.dumps(body).encode().ljust(EDGE_BODY_LIMIT + 1)
+        rejected = client.request(
+            method,
+            url,
+            headers=owner | {"Content-Type": "application/json"},
+            content=oversized,
+        )
+        check_edge(rejected, 413, "content_too_large")
+
+    all_monitors = {"workspace_id": workspace_id}
+    before_list = client.get(MONITORS, headers=owner, params=all_monitors).json()
+    check_oversized("POST", MONITORS, payload)
+    assert client.get(MONITORS, headers=owner, params=all_monitors).json() == before_list
+    check_oversized("PATCH", path, {"name": "Oversized edit", "expected_configuration_version": 1})
+    check_oversized("POST", f"{path}/pause", {})
+    assert client.get(path, headers=owner).json() == before
+
+    paused = client.post(f"{path}/pause", headers=owner, json={})
+    assert paused.status_code == 200 and paused.json()["state"] == "PAUSED"
+    assert client.post(f"{path}/pause", headers=owner, json={}).json() == paused.json()
+    patch = {"expected_configuration_version": 1, "url": "https://replacement.example"}
+    retargeted = client.patch(path, headers=owner, json=patch)
+    assert retargeted.status_code == 200
+    assert retargeted.json()["state"] == "PAUSED" and retargeted.json()["next_check_at"] is None
+    assert retargeted.json()["configuration_version"] == 2
+    check_edge(client.patch(path, headers=owner, json=patch), 409, "stale_configuration")
+    check_oversized("POST", f"{path}/resume", {})
+    assert client.get(path, headers=owner).json() == retargeted.json()
+    print("All four monitor writes returned edge 413 above 1 MiB without changing saved data.")
+    resumed = client.post(f"{path}/resume", headers=owner, json={})
+    assert resumed.status_code == 200 and resumed.json()["state"] == "PENDING"
+    assert resumed.json()["next_check_at"] is not None
+    assert client.delete(path, headers=owner).status_code == 405
+    assert client.get(path, headers=owner).json() == resumed.json()
+    print("Monitor configuration, workspace isolation, pagination and pause/resume passed.")
 
 
 def check_workspaces(
@@ -219,6 +294,12 @@ def run_smoke(project: str, origin: str, ca: Path | None, upstream: bool) -> Non
             headers,
             workspace_name,
             cursor_marker,
+        )
+        check_monitors(
+            client,
+            {"Authorization": f"Bearer {first_token}"},
+            {"Authorization": f"Bearer {other_token}"},
+            workspace_path.rsplit("/", 1)[-1],
         )
         refreshed = client.post(f"{AUTH_PATH}/refresh", json={}, headers=headers)
         assert refreshed.status_code == 200
@@ -341,7 +422,7 @@ def main() -> None:
     if origin.hostname not in {"127.0.0.1", "::1", "localhost"}:
         parser.error("Use a loopback origin for the auth smoke test.")
     run_smoke(args.project, args.origin, args.ca, args.upstream_outage)
-    print("Authentication and workspace smoke passed through Nginx.")
+    print("Authentication, workspace and monitor smoke passed through Nginx.")
 
 
 if __name__ == "__main__":

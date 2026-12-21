@@ -81,7 +81,12 @@ def database(auth_database: Settings) -> Iterator[Settings]:
     engine, sessions = make_sync_sessions(auth_database)
     try:
         with sessions.begin() as session:
-            session.execute(text("TRUNCATE user_account, workspace, refresh_family, refresh_token"))
+            session.execute(
+                text(
+                    "TRUNCATE user_account, workspace, refresh_family, refresh_token, "
+                    "monitor, schedule_epoch"
+                )
+            )
             session.execute(
                 text(
                     "UPDATE installation_state SET initialized_at = NULL, "

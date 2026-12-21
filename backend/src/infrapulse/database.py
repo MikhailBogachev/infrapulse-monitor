@@ -15,7 +15,7 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from infrapulse.config import Settings
 
-SCHEMA_HEAD = "0003_workspace_access"
+SCHEMA_HEAD = "0004_monitor_management"
 
 
 class Base(DeclarativeBase):
@@ -56,7 +56,8 @@ def make_sync_sessions(settings: Settings) -> tuple[Engine, sessionmaker[Session
     return engine, sessionmaker(engine, expire_on_commit=False)
 
 
-# At most two transactions per request, leaving 2.5s of the proxy's 5s for Redis and hashing.
+# Bound each transaction independently. Monitor writes release the connection between
+# ownership preflight and the write transaction while awaiting workspace rate admission.
 TRANSACTION_SECONDS = 1.25
 
 

@@ -8,7 +8,7 @@ Repository documentation is the primary source of project context. Before work, 
 - Stage 02 — System Design is COMPLETED AND APPROVED.
 - Stage 03 — UI/UX is COMPLETED AND APPROVED.
 - Stage 04 — Development Setup is COMPLETED AND APPROVED.
-- Stage 05 — Backend and M1 — Application Foundation are IN PROGRESS. The [Backend Development Plan](docs/development/backend-development-plan.md) is APPROVED.
+- Stage 05 — Backend and M2 — Secure Monitoring Foundation are IN PROGRESS. M1 — Application Foundation is COMPLETED. The [Backend Development Plan](docs/development/backend-development-plan.md) is APPROVED.
 - IP-000 — Project Context Initialization is accepted.
 - IP-001 — Project Initialization Baseline Corrections is complete and merged.
 - IP-002 — Product Discovery Decision Review is approved.
@@ -19,7 +19,8 @@ Repository documentation is the primary source of project context. Before work, 
 - IP-007 — Development Environment Setup is COMPLETED AND MERGED. See [IP-007 Final Owner Acceptance](docs/project/decision-register.md#ip-007-verification).
 - IP-008 — Backend Foundation & Persistence is COMPLETED AND MERGED in PR #9.
 - IP-009 — Authentication & Session Management is COMPLETED AND MERGED in PR #10. See [IP-009 closure evidence](docs/project/decision-register.md#ip-009-owner-decisions).
-- IP-010 — Users & Workspaces is IN PROGRESS. The owner controls the start of each subsequent task.
+- IP-010 — Users & Workspaces is COMPLETED AND MERGED. See [IP-010 closure evidence](docs/project/decision-register.md#ip-010-closure).
+- IP-011 — Monitor Management is IN PROGRESS. The owner controls the start of each subsequent task.
 
 ## Product requirements
 

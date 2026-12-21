@@ -178,4 +178,6 @@ On **2026-12-13**, the owner reviewed the IP-009 Review Corrections report and r
 
 IP-009 is **COMPLETED AND MERGED**. The owner accepted RV-009-01–RV-009-05 and gave Final Owner Approval. [PR #10](https://github.com/MikhailBogachev/infrapulse-monitor/pull/10) merged at 2026-12-13T06:11:53Z as `36c5497301af8f73512b5d20b845e00d9a797ceb`. The reviewed implementation was `a534277333dcbac7587c194cfb55cd21964e8eb9`. [Mandatory CI run 49074180343](https://github.com/MikhailBogachev/infrapulse-monitor/actions/runs/49074180343) passed 5/5 jobs. The local backend regression passed 55 unit and 25 integration tests. Local main synchronized at closure.
 
-The owner authorized IP-010. Stage 05, M1 and IP-010 are **IN PROGRESS**.
+## IP-010 closure
+
+IP-010 is **COMPLETED AND MERGED** in [PR #11](https://github.com/MikhailBogachev/infrapulse-monitor/pull/11) at `7352d996838b394fe62c45fcec7c0190f50ff48b`. [Mandatory CI run 49795297186](https://github.com/MikhailBogachev/infrapulse-monitor/actions/runs/49795297186) passed 5/5 jobs. M1 — Application Foundation is **COMPLETED**. The owner authorized IP-011. Stage 05, M2 and IP-011 are **IN PROGRESS**.

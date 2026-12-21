@@ -46,6 +46,29 @@ def decode_segment(value: str) -> bytes:
     return decoded
 
 
+def sign_cursor(payload: BaseModel, key: bytes) -> str:
+    data = payload.model_dump_json().encode()
+    mac = hmac.digest(key, data, "sha256")
+    return f"{encode_segment(data)}.{encode_segment(mac)}"
+
+
+def verify_cursor(token: str, key: bytes) -> bytes:
+    if len(token) > MAX_CURSOR_LENGTH:
+        raise ValueError
+    body, signature = token.split(".")
+    data = decode_segment(body)
+    mac = decode_segment(signature)
+    if not hmac.compare_digest(mac, hmac.digest(key, data, "sha256")):
+        raise ValueError
+    return data
+
+
+def invalid_cursor() -> ApplicationError:
+    return ApplicationError(
+        HTTPStatus.BAD_REQUEST, "invalid_cursor", "Provide a valid pagination cursor."
+    )
+
+
 @dataclass(frozen=True, repr=False)
 class WorkspacePagination:
     key: bytes
@@ -61,19 +84,11 @@ class WorkspacePagination:
         return self.encode(payload)
 
     def encode(self, payload: WorkspaceCursor) -> str:
-        data = payload.model_dump_json().encode()
-        mac = hmac.digest(self.key, data, "sha256")
-        return f"{encode_segment(data)}.{encode_segment(mac)}"
+        return sign_cursor(payload, self.key)
 
     def read(self, token: str, owner: UUID, now: datetime) -> WorkspaceCursor:
         try:
-            if len(token) > MAX_CURSOR_LENGTH:
-                raise ValueError
-            body, signature = token.split(".")
-            data = decode_segment(body)
-            mac = decode_segment(signature)
-            if not hmac.compare_digest(mac, hmac.digest(self.key, data, "sha256")):
-                raise ValueError
+            data = verify_cursor(token, self.key)
             cursor = WorkspaceCursor.model_validate_json(data)
             if (
                 cursor.model_dump_json().encode() != data
@@ -86,7 +101,5 @@ class WorkspacePagination:
             ):
                 raise ValueError
         except (ValueError, binascii.Error, OverflowError):
-            raise ApplicationError(
-                HTTPStatus.BAD_REQUEST, "invalid_cursor", "Provide a valid pagination cursor."
-            ) from None
+            raise invalid_cursor() from None
         return cursor
