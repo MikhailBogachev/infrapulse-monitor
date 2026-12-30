@@ -73,6 +73,7 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: make install config test-integration
+      - run: make test-outbox-compose
       - run: make up
         env:
           INFRAPULSE_REGISTRATION_ENABLED: "true"

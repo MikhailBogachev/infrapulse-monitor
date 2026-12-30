@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     broker_host: Host = "rabbitmq"
     broker_user: Username = "infrapulse"
     broker_password: SecretStr | None = None
+    outbox_batch_size: int = Field(default=8, ge=1, le=32)
+    outbox_claim_ttl_seconds: int = Field(default=90, ge=15, le=600)
+    outbox_reconciliation_age_seconds: int = Field(default=30, ge=5, le=3600)
     redis_host: DatabaseEndpoint = "redis"
     redis_password: SecretStr | None = None
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"

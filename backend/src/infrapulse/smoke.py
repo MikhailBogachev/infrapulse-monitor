@@ -2,7 +2,8 @@
 
 from uuid import uuid4
 
-from infrapulse.worker import QUEUES, app
+from infrapulse.messaging.topology import QUEUES
+from infrapulse.worker import app
 
 
 def main() -> None:

@@ -49,6 +49,21 @@ Use non-null fields unless nullable by lifecycle. Workspace-bound tables carry `
 
 The only link from retained incidents to a purged execution is a UUID evidence snapshot. A monitor tombstone keeps only identity and safe lifecycle metadata. Clear target configuration and remove its checks, schedule epochs, gaps and check outbox rows on delete. Delete incident history on workspace deletion. Workspace names and notification settings are editable; ownership and installation policy are outside the editable schema.
 
+## IP-012 storage sequence
+
+Revision `0005_transactional_outbox` creates `outbox` and `outbox_budget`. The latter
+owns the workspace-scoped key (workspace, kind, logical reference), current wakeup
+generation, automated attempt count and lifetime count. The outbox derives its
+composite FK reference from the one populated kind-specific UUID and indexes each
+kind's workspace, reference and generation. Claim and retry timestamps use DB time.
+A separate deadline limits publication where the caller supplies one.
+
+The execution, transition and delivery tables arrive in IP-015, IP-016 and IP-017.
+Their migrations add the corresponding composite foreign keys to the authoritative
+tables before their producers are enabled. Keep the budget for the lifetime of the
+recoverable job, including across wakeup generations. On eligible retention cleanup,
+remove outbox rows before their publication budget and referenced jobs.
+
 ## Result identity and partitioning
 
 Range partition `check_result` by immutable `completed_at` in six-hour UTC buckets. Use parent PK `(completed_at, execution_id)`. A partitioned unique/primary key must include the partition key; a UUID-only result constraint would not work at this level. The unpartitioned execution table has UUID PK plus a unique constraint on `(workspace_id, monitor_id, id, completed_at)`. The result has a non-null FK with these four fields to that key (immediate, with deletion ordered results first). Set the canonical instant captured at check completion on the execution while holding its row lock, then insert the result in the same transaction. Disallow modification of a terminal execution's completion instant and identity through settlement logic. The FK excludes a result with another completion key or tenant, and the partitioned PK excludes duplicates for the valid key. There are no incoming FKs to partitions. Expose execution UUID as the result's public identifier.

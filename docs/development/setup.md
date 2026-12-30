@@ -212,9 +212,82 @@ First due times are distributed across the interval by monitor UUID. The API rec
 
 Run `make lint typecheck test test-integration` locally. The [disposable Compose procedure](#users-and-workspaces) runs the same smoke script through Nginx and now includes monitor validation, ownership, paging, versioning and lifecycle.
 
+## Transactional outbox
+
+IP-012 adds Alembic revision `0005_transactional_outbox` and the internal
+`infrapulse.messaging` module. Use the existing `make migrate` command for a supported
+installation upgrade. Use `make test-outbox-compose` for the fault scenarios. The test
+target provisions a fresh project, two loopback-only random ports, generated credentials
+and disposable PostgreSQL and RabbitMQ volumes. It removes those resources on exit.
+The default stack still runs the Stage 04 smoke tasks. The future business modules own
+producer transactions, worker tasks and control tick registration.
+
+An operation calls `enqueue(session, WorkRef(...))` in the same transaction as the
+authoritative write. Async callers can use `AsyncSession.run_sync` on that session.
+Consumers decode the v1 envelope, reread and lock the authoritative scoped row, and
+commit the effect and durable disposition before acknowledging. Deduplicate by the
+logical job identity across all wakeup generations. Validate the business state on
+every delivery. Reject invalid envelopes without requeue and treat a missing or
+settled authoritative row as a no-op. Delivery is at least once with idempotent effects.
+
+| Configuration | Initial value | Purpose |
+|---|---:|---|
+| `INFRAPULSE_OUTBOX_BATCH_SIZE` | 8 | Bound the number of rows handled by one publication or expiry recovery pass. |
+| `INFRAPULSE_OUTBOX_CLAIM_TTL_SECONDS` | 90 | Leave room for a single broker publication and its DB settlement while bounding recovery delay. A business deadline can shorten the claim. |
+| `INFRAPULSE_OUTBOX_RECONCILIATION_AGE_SECONDS` | 30 | Allow ordinary delivery and settlement to progress before inspecting a confirmed but still eligible job. |
+
+These are initial tuning values. Measure queue latency, pool occupancy and control
+pass time on the reference host before adjusting them or making throughput claims.
+The publisher uses a fresh confirmed AMQP channel for one persistent message. Connect,
+socket read/write and confirm timeouts are initially two seconds. Mandatory returns
+and missing confirms leave work retryable. The approved automated maximum is five
+for each logical job, with 1, 2, 4 and 8 second retry delays and ±20% jitter. Each pass
+handles rows due when it starts. The relay claims one row at a time with
+`FOR UPDATE SKIP LOCKED` and commits the attempt before calling the broker. A relay
+interruption leaves the remaining rows available to another pass, and recovery
+preserves the attempt already spent.
+
+| State | Transitions |
+|---|---|
+| `pending` | Claim when due and spend an attempt, expire if the deadline elapsed, or quarantine if the budget is exhausted. |
+| `claimed` | Publish after positive confirm and successful routing. On failure or expiry, return to pending with backoff, expire at the deadline, or quarantine on exhaustion. Require the current claim token and generation for settlement. |
+| `published` | Keep as diagnostic evidence. Reconciliation may stage a new generation if the minimum age elapsed and authoritative work remains eligible. |
+| `quarantined` | Keep the failure code and counters for review. Allow one explicitly authorized publication on the same row. |
+| `expired` | Stop publication at the deadline. The owner of the business record handles its separate disposition. |
+| `superseded` | A durable business retry has advanced the generation before the older publication settled. The old claim can no longer settle. |
+
+A broker redelivery uses the original message and does not debit PostgreSQL's publication
+budget. The existing durable quorum queues use a delivery limit of three and durable DLQs
+with RabbitMQ's default at-most-once dead-letter transfer. DLQ routing can fail independently
+of work routing. The authoritative job and outbox support reconciliation when the DLQ is
+unavailable.
+
+For publication diagnostics, use a trusted DB session to inspect pending, claimed and
+quarantined rows and their safe disposition codes. Set the psql variable
+`workspace_id` to the workspace UUID before running the query.
+
+```sql
+SELECT o.id, o.kind, o.generation, o.attempt_count, o.failure_code, o.disposition_at,
+       b.automated_attempts, b.total_attempts
+FROM outbox AS o JOIN outbox_budget AS b USING (workspace_id, kind, reference_id)
+WHERE o.workspace_id = :'workspace_id'::uuid AND o.state = 'quarantined'
+ORDER BY o.disposition_at DESC
+LIMIT 100;
+```
+
+For operator replay, first inspect the failure or dead letter and repair any routing
+or dependency issue. In a trusted transaction, call `operator_replay` with the matching
+envelope and the attempt count observed during review. Pass `from_dlq=True` only for
+an inspected dead letter. The eligibility callback must lock and verify the authoritative
+job in that transaction, including kind, tenant, deadline and current disposition.
+The action stages the same outbox UUID and generation for one additional attempt and
+preserves the automated and lifetime counters. Reconcile a dead letter with the DB
+before acknowledging the inspected envelope. The implementation and evidence use a
+synthetic consumer on the existing control lane.
+
 ## CI
 
-[GitHub Actions](../../.github/workflows/ci.yml) runs on pull requests and pushes to main with read-only repository permissions and SHA-pinned actions. The backend and frontend jobs verify locked installations, lint, types and tests. Integration validates Compose, builds and starts the stack, runs migrations, checks browser and broker integration and runs the disposable PostgreSQL, RabbitMQ, HTTPX and execution-guard experiments. The Linux egress job runs the synthetic host-routing harness twice in fresh private namespaces. The separate Linux Compose topology job exercises the approved bridge layout and prefork worker with controlled targets. All five jobs passed in the [approved CI run](technical-spikes.md#approved-ci-evidence). The owner verified [main branch protection](workflow.md#main-branch-protection).
+[GitHub Actions](../../.github/workflows/ci.yml) runs on pull requests and pushes to main with read-only repository permissions and SHA-pinned actions. The backend and frontend jobs verify locked installations, lint, types and tests. Integration validates Compose, builds and starts the stack, runs migrations, checks browser and broker integration, runs the IP-012 outbox fault suite and runs the disposable PostgreSQL, RabbitMQ, HTTPX and execution-guard experiments. The Linux egress job runs the synthetic host-routing harness twice in fresh private namespaces. The separate Linux Compose topology job exercises the approved bridge layout and prefork worker with controlled targets. All five jobs passed in the [approved CI run](technical-spikes.md#approved-ci-evidence). The owner verified [main branch protection](workflow.md#main-branch-protection).
 
 ## Troubleshooting
 
