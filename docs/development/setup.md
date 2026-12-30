@@ -212,6 +212,39 @@ First due times are distributed across the interval by monitor UUID. The API rec
 
 Run `make lint typecheck test test-integration` locally. The [disposable Compose procedure](#users-and-workspaces) runs the same smoke script through Nginx and now includes monitor validation, ownership, paging, versioning and lifecycle.
 
+## Native Linux check egress
+
+IP-013 supplies the [production Compose overlay](../../infra/egress.compose.yaml), [operator policy example](../../infra/egress-policy.example.json) and a host provisioning command. The sample resolver is a synthetic address. For a deployment, use an operator-controlled numeric resolver and include all host, management and control-plane networks in `protected`. Keep the DB and broker peers synchronized with the Compose addresses. Private targets default to denied. Use `internal` for explicitly allowed RFC 1918 or ULA CIDRs and `extra_ports` for operator-approved TCP ports in addition to 80 and 443. Protected and special-use destinations take precedence. The API reads this same file at startup for deterministic save-time checks.
+
+Use rootful native Linux Docker Engine, current Docker Compose with merge reset support, nftables, iproute2 and Python 3.13. Reserve the worker's addresses outside Docker's dynamic IPAM range. Provide a dedicated dual-stack Linux egress bridge with the configured gateways and source routing/NAT as appropriate for the host. For the sample edge addressing, provision the dedicated Docker bridge on the disposable reference host:
+
+```bash
+docker network create --driver bridge --ipv6 \
+  --opt com.docker.network.bridge.name=ip013-edge \
+  --subnet=10.213.71.0/24 --gateway=10.213.71.1 --ip-range=10.213.71.128/25 \
+  --subnet=fd42:213:71::/64 --gateway=fd42:213:71::1 --ip-range=fd42:213:71::8000/113 \
+  infrapulse-check-edge
+```
+
+Set `INFRAPULSE_EGRESS_POLICY` to an absolute, operator-owned path that is readable by the runtime container. Prepare the secrets and build the images before starting the deployment services. Start the check worker separately so the host can provision it within its startup window.
+
+```bash
+export INFRAPULSE_EGRESS_POLICY=/etc/infrapulse/check-egress.json
+dc=(docker compose -f compose.yaml -f infra/egress.compose.yaml)
+"${dc[@]}" up -d --wait nginx scheduler worker-notifications
+"${dc[@]}" up -d --no-deps worker-checks
+worker_id=$("${dc[@]}" ps -q worker-checks)
+sudo env PYTHONPATH="$PWD/backend/src" "$PWD/.venv/bin/python" \
+  -m infrapulse.egress.linux --container "$worker_id" --policy "$INFRAPULSE_EGRESS_POLICY"
+"${dc[@]}" ps worker-checks
+```
+
+The check worker starts with `network_mode: none` and exits after 30 seconds if the host cannot grant admission. The host installs default-deny input/output rules in the worker namespace, plus host input and post-DNAT forwarding controls, before adding either veth. It verifies both live rulesets and the mounted policy before publishing the receipt. The worker verifies the receipt against its current namespace and policy bytes in root-owned tmpfs. The production overlay uses numeric DB and broker addresses. Host policy permits their configured IPv4/IPv6 peers on TCP 5432 and 5672, the selected resolver on TCP/UDP 53, IPv6 neighbor discovery and eligible target traffic. The namespace blocks loopback access, including the Docker stub resolver. The host forwarding hook denies DNAT on worker flows.
+
+For changes, drain and stop the old check worker, confirm its attachments have disappeared, update the versioned policy and recreate the API and check worker. If provisioning fails, inspect the reported Linux or Docker error, remove the stopped check worker container and repeat on a fresh instance. Keep the affected workload stopped during firewall or route changes. Firewall administration is trusted and the admission receipt attests the startup check. The runtime has no target execution caller in IP-013.
+
+Run `make test-secure-transport` after `make spike-runner` for fixture-local HTTP(S) evidence. Run `sudo make test-linux-egress` on a disposable native Linux runner with the fixture image preloaded. This target enters fresh mount and network namespaces and runs production provisioning against controlled peers. [IP-013 evidence](../product/requirements-traceability-matrix.md#ip-013-implementation-evidence) tracks the outstanding native run.
+
 ## Transactional outbox
 
 IP-012 adds Alembic revision `0005_transactional_outbox` and the internal

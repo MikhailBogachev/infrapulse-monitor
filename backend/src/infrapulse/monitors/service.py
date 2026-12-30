@@ -1,6 +1,7 @@
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from http import HTTPStatus
+from typing import Any
 from uuid import UUID, uuid4
 
 from pydantic import ValidationError
@@ -10,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from infrapulse.api.problems import ApplicationError
 from infrapulse.auth.models import Workspace
 from infrapulse.database import bounded_transaction
+from infrapulse.egress.policy import DestinationPolicy
 from infrapulse.monitors.models import Monitor, ScheduleEpoch
 from infrapulse.monitors.schemas import (
     MonitorCreate,
@@ -149,8 +151,15 @@ async def write_epoch(
 
 
 async def create_owned(
-    session: AsyncSession, scope: WorkspaceScope, data: MonitorCreate, rate: WriteLimit
+    session: AsyncSession,
+    scope: WorkspaceScope,
+    data: MonitorCreate,
+    rate: WriteLimit,
+    policy: DestinationPolicy | None = None,
 ) -> MonitorView:
+    configuration = validate_monitor_configuration(
+        data.model_dump(exclude={"workspace_id"}), policy
+    )
     async with bounded_transaction(session):
         await require_workspace(session, scope, data.workspace_id)
     await rate(str(data.workspace_id))
@@ -158,7 +167,8 @@ async def create_owned(
         await require_workspace(session, scope, data.workspace_id, lock=True)
         now = await transition_time(session)
         monitor = Monitor(
-            **data.model_dump(),
+            **configuration,
+            workspace_id=data.workspace_id,
             id=uuid4(),
             state="PENDING",
             configuration_version=1,
@@ -182,12 +192,22 @@ class InvalidMonitorConfiguration(Exception):
         self.error = error
 
 
+def validate_monitor_configuration(
+    values: dict[str, Any], policy: DestinationPolicy | None
+) -> dict[str, Any]:
+    try:
+        return MonitorInput.model_validate(values, context=policy).model_dump()
+    except ValidationError as exc:
+        raise InvalidMonitorConfiguration(exc) from None
+
+
 async def edit_owned(
     session: AsyncSession,
     scope: WorkspaceScope,
     monitor_id: UUID,
     data: MonitorPatch,
     rate: WriteLimit,
+    policy: DestinationPolicy | None = None,
 ) -> MonitorView:
     workspace_id = await permit_monitor_write(session, scope, monitor_id, rate)
     async with bounded_transaction(session):
@@ -200,10 +220,7 @@ async def edit_owned(
             )
         current = {name: getattr(monitor, name) for name in MonitorInput.model_fields}
         changes = {name: value for name, value in data.items() if name in current}
-        try:
-            accepted = MonitorInput.model_validate(current | changes).model_dump()
-        except ValidationError as exc:
-            raise InvalidMonitorConfiguration(exc) from None
+        accepted = validate_monitor_configuration(current | changes, policy)
 
         if accepted != current:
             now = await transition_time(session, monitor.updated_at)

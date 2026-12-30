@@ -188,4 +188,13 @@ IP-010 is **COMPLETED AND MERGED** in [PR #11](https://github.com/MikhailBogache
 IP-011 is **COMPLETED AND MERGED** in [PR #12](https://github.com/MikhailBogachev/infrapulse-monitor/pull/12).
 The squash commit is `203cbf59643c7518745ea3837868d2994831c71d`. [Mandatory CI run 50802266348](https://github.com/MikhailBogachev/infrapulse-monitor/actions/runs/50802266348)
 passed 5/5 jobs on PR HEAD `d0bde9855e19ef89258e3056cd94f5530ccdc951`.
-Stage 05, M2 and [IP-012](../development/backend-development-plan.md#ip-012) are **IN PROGRESS**.
+Stage 05 and M2 remained **IN PROGRESS** at IP-011 closure.
+
+
+## IP-012 closure
+
+IP-012 is **COMPLETED AND MERGED** in [PR #13](https://github.com/MikhailBogachev/infrapulse-monitor/pull/13).
+The squash commit is `15a91427cb43ec8d8f91f7e3d49e503a3fc5423a`.
+[Mandatory CI run 52754363768](https://github.com/MikhailBogachev/infrapulse-monitor/actions/runs/52754363768)
+passed 5/5 jobs on PR HEAD `a35a2f0767ebfecbaec9a34b018fecc868cf51c4`.
+Stage 05, M2 and [IP-013](../development/backend-development-plan.md#ip-013) are **IN PROGRESS**.

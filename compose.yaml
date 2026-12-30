@@ -87,6 +87,9 @@ services:
 
   worker-checks:
     <<: *worker
+    entrypoint: [python, -m, infrapulse.egress.start]
+    environment:
+      INFRAPULSE_ENVIRONMENT: ${INFRAPULSE_ENVIRONMENT:-development}
     command:
       [celery, -A, "infrapulse.worker:app", worker, -Q, check, --concurrency=2, -n, "checks@%h", --pidfile=/tmp/infrapulse-worker.pid]
     volumes: [execution-locks:/locks]

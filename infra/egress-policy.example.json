@@ -1,0 +1,20 @@
+{
+  "version": "example-v1",
+  "control": {
+    "bridge": "ip013-control",
+    "ipv4": "10.213.70.4/24",
+    "ipv6": "fd42:213:70::4/64"
+  },
+  "edge": {
+    "bridge": "ip013-edge",
+    "ipv4": "10.213.71.4/24",
+    "ipv6": "fd42:213:71::4/64"
+  },
+  "gateways": ["10.213.71.1", "fd42:213:71::1"],
+  "database": ["10.213.70.2", "fd42:213:70::2"],
+  "broker": ["10.213.70.3", "fd42:213:70::3"],
+  "resolver": "10.213.72.2",
+  "extra_ports": [],
+  "internal": [],
+  "protected": []
+}

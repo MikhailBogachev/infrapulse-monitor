@@ -1,0 +1,54 @@
+# Native Linux deployment overlay. The host installs egress rules before attaching the check worker.
+services:
+  api:
+    environment:
+      INFRAPULSE_EGRESS_POLICY_FILE: /run/infrapulse-policy.json
+    volumes:
+      - type: bind
+        source: ${INFRAPULSE_EGRESS_POLICY:?Set the host check egress policy path}
+        target: /run/infrapulse-policy.json
+        read_only: true
+        bind:
+          create_host_path: false
+  worker-checks:
+    networks: !reset []
+    network_mode: none
+    restart: "no"
+    labels:
+      org.infrapulse.egress: host-managed
+    environment:
+      INFRAPULSE_ENVIRONMENT: production
+      INFRAPULSE_DB_HOST: "${INFRAPULSE_EGRESS_DB_V4:-10.213.70.2}"
+      INFRAPULSE_BROKER_HOST: "${INFRAPULSE_EGRESS_BROKER_V4:-10.213.70.3}"
+    tmpfs:
+      - /run/egress-admission:rw,noexec,nosuid,nodev,mode=0755
+    volumes:
+      - type: bind
+        source: ${INFRAPULSE_EGRESS_POLICY:?Set the host check egress policy path}
+        target: /run/infrapulse-policy.json
+        read_only: true
+        bind:
+          create_host_path: false
+  postgres:
+    networks:
+      control:
+        ipv4_address: "${INFRAPULSE_EGRESS_DB_V4:-10.213.70.2}"
+        ipv6_address: "${INFRAPULSE_EGRESS_DB_V6:-fd42:213:70::2}"
+  rabbitmq:
+    networks:
+      control:
+        ipv4_address: "${INFRAPULSE_EGRESS_BROKER_V4:-10.213.70.3}"
+        ipv6_address: "${INFRAPULSE_EGRESS_BROKER_V6:-fd42:213:70::3}"
+
+networks:
+  control:
+    driver: bridge
+    enable_ipv6: true
+    driver_opts:
+      com.docker.network.bridge.name: ip013-control
+    ipam:
+      config:
+        - subnet: "${INFRAPULSE_EGRESS_CONTROL_V4:-10.213.70.0/24}"
+          ip_range: "${INFRAPULSE_EGRESS_POOL_V4:-10.213.70.128/25}"
+        - subnet: "${INFRAPULSE_EGRESS_CONTROL_V6:-fd42:213:70::/64}"
+          ip_range: "${INFRAPULSE_EGRESS_POOL_V6:-fd42:213:70::8000/113}"

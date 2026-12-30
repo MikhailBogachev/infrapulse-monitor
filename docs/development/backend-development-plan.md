@@ -15,8 +15,9 @@
 | IP-009 | COMPLETED AND MERGED · PR #10 |
 | IP-010 | COMPLETED AND MERGED in PR #11. [Mandatory CI run 49795297186](https://github.com/MikhailBogachev/infrapulse-monitor/actions/runs/49795297186) passed 5/5 jobs. |
 | IP-011 | COMPLETED AND MERGED in PR #12. [Closure evidence](../project/decision-register.md#ip-011-closure). |
-| IP-012 | IN PROGRESS |
-| IP-013–IP-020 | PENDING |
+| IP-012 | COMPLETED AND MERGED in PR #13. [Closure evidence](../project/decision-register.md#ip-012-closure). |
+| IP-013 | IN PROGRESS |
+| IP-014–IP-020 | PENDING |
 | Stage 06–09 | PENDING |
 
 This plan defines the order, acceptance and evidence for Stage 05. The [PRD](../product/prd.md), [SRS](../product/srs.md), [business rules](../product/business-rules.md), [acceptance criteria](../product/acceptance-criteria.md), [backlog](../product/product-backlog.md) and [system design](../architecture/system-architecture.md) govern the implementation. See [Stage 04 setup](setup.md), the [six accepted experiments](technical-spikes.md) and [IP-007 Final Owner Acceptance](../project/decision-register.md#ip-007-verification) for the verified starting point.
@@ -146,7 +147,7 @@ See [operation and lifecycle](setup.md#monitor-management) and [implementation e
 
 ### IP-012 — Transactional Outbox & Messaging
 
-IP-012 is **IN PROGRESS**. See [operation and replay](setup.md#transactional-outbox) and [implementation evidence](../product/requirements-traceability-matrix.md#ip-012-implementation-evidence).
+IP-012 is **COMPLETED AND MERGED** in PR #13. See [closure evidence](../project/decision-register.md#ip-012-closure), [operation and replay](setup.md#transactional-outbox) and [implementation evidence](../product/requirements-traceability-matrix.md#ip-012-implementation-evidence).
 
 Persist an outbox row with the business write and publish durable references through RabbitMQ. Implement claim/recovery and the consumer acknowledgement/idempotency contract per [Backend Design](../architecture/backend-design.md#outbox-and-message-recovery).
 
@@ -157,6 +158,8 @@ Persist an outbox row with the business write and publish durable references thr
 <a id="ip-013"></a>
 
 ### IP-013 — Secure HTTP Transport & Egress Enforcement
+
+IP-013 is **IN PROGRESS**. See [implementation evidence](../product/requirements-traceability-matrix.md#ip-013-implementation-evidence) and the [Linux operator procedure](setup.md#native-linux-check-egress).
 
 Security-critical. Apply the [approved outbound policy](../architecture/security-design.md#outbound-policy-and-pinned-transport) and [deployment controls](../architecture/deployment-design.md#restricted-egress). Implement strict HTTP(S) URL/port validation, exact A/AAAA resolution and IPv4/IPv6/mapped-address normalization, full answer-set validation, numeric destination pinning, preserved authority and mandatory TLS verification.
 

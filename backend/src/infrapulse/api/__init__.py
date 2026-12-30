@@ -28,6 +28,8 @@ from infrapulse.auth.passwords import Passwords
 from infrapulse.auth.tokens import Tokens
 from infrapulse.config import Settings
 from infrapulse.database import SCHEMA_HEAD, make_async_sessions
+from infrapulse.egress.installation import Installation
+from infrapulse.egress.policy import DestinationPolicy
 from infrapulse.workspaces.pagination import WorkspacePagination
 
 log = structlog.get_logger()
@@ -79,6 +81,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 del app.state.authentication
 
     app = FastAPI(title="InfraPulse", version="0.1.0", lifespan=lifespan)
+    try:
+        app.state.destination_policy = (
+            Installation.read(config.egress_policy_file).policy
+            if config.egress_policy_file
+            else DestinationPolicy()
+        )
+    except (OSError, ValueError, KeyError, TypeError):
+        raise RuntimeError("Invalid installation egress policy") from None
     app.state.settings = config
     app.state.pagination_key = config.pagination_key()
     app.state.workspace_pagination = WorkspacePagination(app.state.pagination_key)

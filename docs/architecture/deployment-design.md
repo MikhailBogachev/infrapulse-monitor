@@ -36,6 +36,9 @@ Under [AD-015](../project/decision-register.md#ad-015), Linux host-managed nftab
 
 Kernel/routing behavior depends on Docker, firewall backend and host setup. The [Stage 04 egress spike](../development/technical-spikes.md#5-ipv4ipv6-egress-enforcement) verified both address families on the supported native Linux fixture baseline. Local tests on Docker Desktop may use disposable isolated fixtures. Stage 04 defines the host provisioning and one-command startup instructions for the verified environment.
 
+IP-013 provides a [native Linux Compose overlay and host procedure](../development/setup.md#native-linux-check-egress) for the check lane. The worker starts disconnected. The host checks a versioned policy, loads namespace and post-DNAT host rules before attaching the two worker links, then grants startup using a receipt in a root-owned per-start tmpfs. Development Compose keeps smoke workers on the internal control plane. Provider-only egress evidence belongs to IP-017.
+
+
 ## Startup, shutdown and health
 
 1. Check prerequisites, secrets, disk, state volumes and versioned firewall policy. Bring up healthy PostgreSQL, RabbitMQ and Redis. Run `migrate` under a DB migration lock and gate runtime startup on successful completion. Create enough result partitions ahead of traffic. Verify queue topology, startup roles, and the schema/policy version before declaring the relevant process ready.

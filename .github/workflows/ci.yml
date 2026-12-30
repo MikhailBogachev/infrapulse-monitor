@@ -73,6 +73,9 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: make install config test-integration
+      - run: docker compose -f compose.yaml -f infra/egress.compose.yaml config -q
+        env:
+          INFRAPULSE_EGRESS_POLICY: ${{ github.workspace }}/infra/egress-policy.example.json
       - run: make test-outbox-compose
       - run: make up
         env:
@@ -87,7 +90,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p spike-logs
-          make spike-postgres spike-rabbit spike-httpx spike-guard 2>&1 | tee spike-logs/integration.log
+          make spike-postgres spike-rabbit spike-httpx spike-guard test-secure-transport 2>&1 | tee spike-logs/integration.log
       - name: Preserve spike diagnostics
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -122,6 +125,9 @@ jobs:
         run: |
           sudo make spike-egress 2>&1 | tee spike-logs/linux-egress-1.log
           sudo make spike-egress 2>&1 | tee spike-logs/linux-egress-2.log
+      - name: Verify the production IP-013 rules and worker admission
+        shell: bash
+        run: sudo make test-linux-egress 2>&1 | tee spike-logs/ip013-linux-egress.log
       - name: Preserve egress diagnostics
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
