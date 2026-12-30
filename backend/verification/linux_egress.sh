@@ -79,6 +79,10 @@ sed 's/linux-fixture-v1/stale-version/' "$lab/policy.json" > "$lab/stale.json"
 endpoint() {
   local role=$1 bridge=$2 segment=$3 host=$4
   shift 4
+  local host_veth=$role
+  if [[ $role == alias ]]; then
+    host_veth=fx-alias
+  fi
   local ip4="10.213.$segment.$host" ip6="fd42:213:$segment::$host"
   unshare --net -- python3 "$fixture" serve "$role" "$ip4" "$ip6" "$@" &
   local pid=$!
@@ -88,8 +92,8 @@ endpoint() {
     (( SECONDS < deadline ))
     sleep 0.05
   done
-  ip link add "$role" type veth peer name eth0 netns "$pid"
-  ip link set "$role" master "$bridge" up
+  ip link add "$host_veth" type veth peer name eth0 netns "$pid"
+  ip link set "$host_veth" master "$bridge" up
   nsenter -t "$pid" -n ip addr add "$ip4/24" dev eth0
   nsenter -t "$pid" -n ip -6 addr add "$ip6/64" dev eth0 nodad
   nsenter -t "$pid" -n ip link set eth0 up
