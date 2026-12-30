@@ -4,42 +4,20 @@ from typing import Any
 
 import structlog
 from celery import Celery, Task, signals
-from kombu.entity import Exchange, Queue
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from infrapulse.config import Settings
 from infrapulse.database import make_sync_sessions
 from infrapulse.logging import configure_logging
+from infrapulse.messaging.topology import QUEUES, dead_queue, work_queue
 
-QUEUES = ("check", "notification", "control")
-DEAD_EXCHANGE = Exchange("infrapulse.dead", type="direct", durable=True)
-WORK_EXCHANGE = Exchange("infrapulse.work", type="direct", durable=True)
 settings = Settings.load("broker")
 app = Celery("infrapulse", broker=settings.broker_url)
 log = structlog.get_logger()
 engine: Engine | None = None
 sessions: sessionmaker[Session] | None = None
 ready_file = Path(os.getenv("INFRAPULSE_WORKER_READY_FILE", "/tmp/infrapulse-worker.ready"))
-
-
-def work_queue(name: str) -> Queue:
-    return Queue(
-        name,
-        WORK_EXCHANGE,
-        routing_key=name,
-        durable=True,
-        queue_arguments={
-            "x-queue-type": "quorum",
-            "x-delivery-limit": 3,
-            "x-dead-letter-exchange": DEAD_EXCHANGE.name,
-            "x-dead-letter-routing-key": name,
-        },
-    )
-
-
-def dead_queue(name: str) -> Queue:
-    return Queue(f"{name}.dead", DEAD_EXCHANGE, routing_key=name, durable=True)
 
 
 app.conf.update(

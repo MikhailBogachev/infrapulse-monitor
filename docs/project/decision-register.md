@@ -180,4 +180,12 @@ IP-009 is **COMPLETED AND MERGED**. The owner accepted RV-009-01–RV-009-05 and
 
 ## IP-010 closure
 
-IP-010 is **COMPLETED AND MERGED** in [PR #11](https://github.com/MikhailBogachev/infrapulse-monitor/pull/11) at `7352d996838b394fe62c45fcec7c0190f50ff48b`. [Mandatory CI run 49795297186](https://github.com/MikhailBogachev/infrapulse-monitor/actions/runs/49795297186) passed 5/5 jobs. M1 — Application Foundation is **COMPLETED**. The owner authorized IP-011. Stage 05, M2 and IP-011 are **IN PROGRESS**.
+IP-010 is **COMPLETED AND MERGED** in [PR #11](https://github.com/MikhailBogachev/infrapulse-monitor/pull/11) at `7352d996838b394fe62c45fcec7c0190f50ff48b`. [Mandatory CI run 49795297186](https://github.com/MikhailBogachev/infrapulse-monitor/actions/runs/49795297186) passed 5/5 jobs. M1 — Application Foundation is **COMPLETED**. The owner authorized IP-011 after IP-010 closure.
+
+
+## IP-011 closure
+
+IP-011 is **COMPLETED AND MERGED** in [PR #12](https://github.com/MikhailBogachev/infrapulse-monitor/pull/12).
+The squash commit is `203cbf59643c7518745ea3837868d2994831c71d`. [Mandatory CI run 50802266348](https://github.com/MikhailBogachev/infrapulse-monitor/actions/runs/50802266348)
+passed 5/5 jobs on PR HEAD `d0bde9855e19ef89258e3056cd94f5530ccdc951`.
+Stage 05, M2 and [IP-012](../development/backend-development-plan.md#ip-012) are **IN PROGRESS**.

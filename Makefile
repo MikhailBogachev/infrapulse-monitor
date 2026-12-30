@@ -90,3 +90,7 @@ browser-container:
 .PHONY: spike-topology
 spike-topology:
 	bash spikes/topology.sh
+
+.PHONY: test-outbox-compose
+test-outbox-compose:
+	UV="$(UV)" bash scripts/test_outbox_compose.sh
