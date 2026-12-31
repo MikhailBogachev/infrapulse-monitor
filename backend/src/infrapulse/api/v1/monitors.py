@@ -20,6 +20,7 @@ from infrapulse.api.v1.workspaces import (
     WorkspaceSession,
     pagination_clock,
 )
+from infrapulse.egress.policy import DestinationPolicy
 from infrapulse.monitors import service
 from infrapulse.monitors.pagination import MonitorListing
 from infrapulse.monitors.schemas import (
@@ -118,7 +119,11 @@ async def create_monitor(
     session: WorkspaceSession,
 ) -> MonitorView:
     monitor = await service.create_owned(
-        session, scope, data, partial(rate, request, "monitor_write")
+        session,
+        scope,
+        data,
+        partial(rate, request, "monitor_write"),
+        cast(DestinationPolicy, request.app.state.destination_policy),
     )
     response.headers["Location"] = f"/api/v1/monitors/{monitor.id}"
     return monitor
@@ -145,7 +150,12 @@ async def patch_monitor(
     session: WorkspaceSession,
 ) -> MonitorView:
     return await service.edit_owned(
-        session, scope, id, data, partial(rate, request, "monitor_write")
+        session,
+        scope,
+        id,
+        data,
+        partial(rate, request, "monitor_write"),
+        cast(DestinationPolicy, request.app.state.destination_policy),
     )
 
 

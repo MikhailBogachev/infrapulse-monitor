@@ -21,7 +21,8 @@ Repository documentation is the primary source of project context. Before work, 
 - IP-009 — Authentication & Session Management is COMPLETED AND MERGED in PR #10. See [IP-009 closure evidence](docs/project/decision-register.md#ip-009-owner-decisions).
 - IP-010 — Users & Workspaces is COMPLETED AND MERGED. See [IP-010 closure evidence](docs/project/decision-register.md#ip-010-closure).
 - IP-011 — Monitor Management is COMPLETED AND MERGED in PR #12. See [IP-011 closure evidence](docs/project/decision-register.md#ip-011-closure).
-- IP-012 — Transactional Outbox & Messaging is IN PROGRESS. The owner controls the start of each subsequent task.
+- IP-012 — Transactional Outbox & Messaging is COMPLETED AND MERGED in PR #13. See [IP-012 closure evidence](docs/project/decision-register.md#ip-012-closure).
+- IP-013 — Secure HTTP Transport & Egress Enforcement is IN PROGRESS. The owner controls the start of each subsequent task.
 
 ## Product requirements
 

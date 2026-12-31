@@ -2,9 +2,18 @@ from datetime import datetime
 from typing import Annotated, Literal, NotRequired, Self, TypedDict
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator, with_config
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+    with_config,
+)
 
-from infrapulse.monitors.targets import normalize_target
+from infrapulse.egress.policy import DestinationPolicy
+from infrapulse.monitors.targets import normalize_target, parse_target
 
 MonitorState = Literal["PENDING", "UP", "DOWN", "PAUSED"]
 Method = Literal["GET", "HEAD"]
@@ -36,8 +45,9 @@ class MonitorInput(BaseModel):
 
     @field_validator("url")
     @classmethod
-    def validate_url(cls, value: str) -> str:
-        return normalize_target(value)
+    def validate_url(cls, value: str, info: ValidationInfo) -> str:
+        policy = info.context if isinstance(info.context, DestinationPolicy) else None
+        return normalize_target(value, policy)
 
     @model_validator(mode="after")
     def validate_timeout(self) -> Self:
@@ -48,6 +58,12 @@ class MonitorInput(BaseModel):
 
 class MonitorCreate(MonitorInput):
     workspace_id: UUID
+
+    @field_validator("url")
+    @classmethod
+    def validate_url(cls, value: str, info: ValidationInfo) -> str:
+        # FastAPI validates the payload before the service applies the installation policy.
+        return parse_target(value).url
 
 
 @with_config(STRICT_INPUT)

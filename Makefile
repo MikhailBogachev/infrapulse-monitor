@@ -94,3 +94,14 @@ spike-topology:
 .PHONY: test-outbox-compose
 test-outbox-compose:
 	UV="$(UV)" bash scripts/test_outbox_compose.sh
+
+.PHONY: test-secure-transport test-linux-egress
+test-secure-transport:
+	bash scripts/test_secure_transport.sh "$${COMPOSE_PROJECT_NAME:-infrapulse-dev}-spike:stage04"
+
+test-linux-egress:
+	@if [ "$$(uname -s)" != Linux ]; then \
+		echo "The IP-013 egress fixture requires a disposable native Linux runner."; \
+		exit 2; \
+	fi
+	unshare --mount --net -- bash backend/verification/linux_egress.sh "$$(readlink /proc/self/ns/net)"

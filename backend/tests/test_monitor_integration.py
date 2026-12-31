@@ -1,12 +1,18 @@
 import asyncio
+import json
 import socket
 from datetime import datetime, timedelta
+from pathlib import Path
 from uuid import uuid4
 
 import httpx
 import pytest
 from infrapulse.config import Settings
 from infrapulse.database import SCHEMA_HEAD, make_sync_sessions
+from infrapulse.egress.dns import Resolver
+from infrapulse.egress.transport import HTTPProbe
+from infrapulse.messaging import outbox
+from kombu import Producer
 from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
@@ -374,9 +380,22 @@ def test_validation_and_concurrent_versioned_edits(
 
 
 def test_lifecycle_and_save_paths_have_no_target_io(
-    database: Settings, settings: Settings, database_env: dict[str, str], monkeypatch
+    database: Settings,
+    settings: Settings,
+    database_env: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     seeded(database_env)
+    policy = json.loads(Path("infra/egress-policy.example.json").read_text())
+    policy.update(
+        extra_ports=[8443],
+        internal=["10.245.1.0/24", "fd53:245:1::/64"],
+        protected=["10.245.1.3/32"],
+    )
+    path = tmp_path / "policy.json"
+    path.write_text(json.dumps(policy))
+    settings = settings.model_copy(update={"egress_policy_file": path})
     engine, admin = make_sync_sessions(database)
 
     def simulate_result(monitor_id: str) -> None:
@@ -420,8 +439,18 @@ def test_lifecycle_and_save_paths_have_no_target_io(
             with admin() as session:
                 assert session.scalar(text("SELECT 1")) == 1
             monkeypatch.setattr(socket, "getaddrinfo", forbid_network)
+            monkeypatch.setattr(Resolver, "resolve", forbid_network)
+            monkeypatch.setattr(HTTPProbe, "observe", forbid_network)
+            monkeypatch.setattr(outbox, "enqueue", forbid_network)
+            monkeypatch.setattr(Producer, "publish", forbid_network)
             monkeypatch.setattr(socket.socket, "connect", allow_fixture_connection)
             monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", forbid_network)
+            override = await client.post(
+                MONITORS,
+                headers=headers,
+                json=DEFAULT_INPUT | {"workspace_id": workspace, "extra_ports": [8444]},
+            )
+            assert override.status_code == 422
             path, original = await create(client, headers, workspace)
             assert (
                 original["method"],
@@ -455,7 +484,14 @@ def test_lifecycle_and_save_paths_have_no_target_io(
             assert cadence(monitor_id)[0][-2:] == (0, 0)
             assert await edit(2, name="Renamed") == ordinary
             simulate_result(monitor_id)
-            active_target = await edit(2, url="https://new-target.example")
+            rejected = await client.patch(
+                path,
+                headers=headers,
+                json={"expected_configuration_version": 2, "url": "https://10.245.1.3:8443"},
+            )
+            assert rejected.status_code == 422
+            active_target = await edit(2, url="https://10.245.1.2:8443")
+            assert active_target["url"] == "https://10.245.1.2:8443/"
             assert (
                 active_target["state"] == "PENDING" and active_target["configuration_version"] == 3
             )
@@ -468,7 +504,8 @@ def test_lifecycle_and_save_paths_have_no_target_io(
             assert paused["configuration_version"] == 3
             assert await action("pause") == paused
             assert cadence(monitor_id)[-1][-2:] == (0, 0)
-            paused_target = await edit(3, url="https://idle-target.example")
+            paused_target = await edit(3, url="https://[fd53:245:1::2]:8443")
+            assert paused_target["url"] == "https://[fd53:245:1::2]:8443/"
             assert paused_target["state"] == "PAUSED" and paused_target["next_check_at"] is None
             assert paused_target["configuration_version"] == 4
             assert len(cadence(monitor_id)) == 2
@@ -505,6 +542,8 @@ def test_lifecycle_and_save_paths_have_no_target_io(
 
     try:
         asyncio.run(exercise())
+        with admin() as session:
+            assert session.scalar(text("SELECT count(*) FROM outbox")) == 0
     finally:
         engine.dispose()
 

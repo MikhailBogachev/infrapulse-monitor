@@ -200,7 +200,12 @@ def tls_contexts(
 
 @contextmanager
 def endpoint(
-    address: Address, context: ssl.SSLContext | None, redirect: str = "/unexpected"
+    address: Address,
+    context: ssl.SSLContext | None,
+    redirect: str = "/unexpected",
+    *,
+    methods: list[str] | None = None,
+    port: int = 0,
 ) -> Iterator[tuple[int, list[str], list[str | None]]]:
     hosts: list[str] = []
     sni: list[str | None] = []
@@ -210,17 +215,35 @@ def endpoint(
 
         def do_GET(self) -> None:
             hosts.append(self.headers["Host"])
+            if methods is not None:
+                methods.append(self.command)
             if self.path == "/wait":
                 time.sleep(2.5)
-            self.send_response(302 if self.path == "/redirect" else 204)
+            if self.path == "/oversized":
+                self.send_response(204)
+                self.send_header("X-Large-Fixture", "x" * 66000)
+            else:
+                status = {
+                    "/redirect": 302,
+                    "/first": 200,
+                    "/last": 299,
+                    "/failure": 300,
+                    "/informational": 199,
+                }
+                self.send_response(status.get(self.path, 204))
             if self.path == "/redirect":
                 self.send_header("Location", redirect)
+                self.send_header("Set-Cookie", "fixture=synthetic-secret-header")
+            if self.path == "/informational":
+                self.close_connection = True
             self.send_header("Content-Length", "0")
             try:
                 self.end_headers()
             except OSError:
-                if self.path != "/wait":
+                if self.path not in {"/wait", "/oversized"}:
                     raise
+
+        do_HEAD = do_GET
 
         def log_message(self, format: str, *args: object) -> None:
             pass
@@ -228,7 +251,7 @@ def endpoint(
     class Server(ThreadingHTTPServer):
         address_family = socket.AF_INET6 if address.version == 6 else socket.AF_INET
 
-    with Server((str(address), 0), Handler) as server:
+    with Server((str(address), port), Handler) as server:
         if context:
 
             def record_sni(
@@ -273,6 +296,16 @@ def dns_fixture(
             if matches:
                 response.answer.append(
                     dns.rrset.from_text(str(question.name), 1, "IN", record_type, *matches)
+                )
+            else:
+                response.authority.append(
+                    dns.rrset.from_text(
+                        "test.",
+                        10,
+                        "IN",
+                        "SOA",
+                        "ns.test. admin.test. 1 60 60 60 10",
+                    )
                 )
             send.sendto(response.to_wire(), self.client_address)
 
