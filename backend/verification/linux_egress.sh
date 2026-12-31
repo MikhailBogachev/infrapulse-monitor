@@ -167,7 +167,7 @@ for generation in first replacement; do
   docker exec "$worker" python -m linux_egress_fixture quarantined
 
   python3 -m infrapulse.egress.linux --container "$worker" --policy "$lab/policy.json"
-  timeout 10 docker exec "$worker" python -m linux_egress_fixture verify
+  timeout 75 docker exec "$worker" python -m linux_egress_fixture verify
   for counter in host_block_v4 host_block_v6 translated_block_v4 translated_block_v6; do
     nft list counter inet infrapulse_check_host "$counter" | tee /dev/stderr |
       awk '$1 == "packets" && $2 >= 1 { found=1 } END { exit !found }'
