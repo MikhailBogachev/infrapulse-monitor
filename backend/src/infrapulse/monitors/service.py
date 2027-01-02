@@ -1,6 +1,7 @@
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from http import HTTPStatus
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -12,6 +13,7 @@ from infrapulse.api.problems import ApplicationError
 from infrapulse.auth.models import Workspace
 from infrapulse.database import bounded_transaction
 from infrapulse.egress.policy import DestinationPolicy
+from infrapulse.execution.locks import lifecycle_lock
 from infrapulse.monitors.models import Monitor, ScheduleEpoch
 from infrapulse.monitors.schemas import (
     MonitorCreate,
@@ -208,9 +210,11 @@ async def edit_owned(
     data: MonitorPatch,
     rate: WriteLimit,
     policy: DestinationPolicy | None = None,
+    *,
+    lock_root: Path,
 ) -> MonitorView:
     workspace_id = await permit_monitor_write(session, scope, monitor_id, rate)
-    async with bounded_transaction(session):
+    async with lifecycle_lock(lock_root, monitor_id), bounded_transaction(session):
         monitor = await find_monitor(session, scope, monitor_id, lock_in_workspace=workspace_id)
         if monitor.configuration_version != data["expected_configuration_version"]:
             raise ApplicationError(
@@ -245,9 +249,10 @@ async def set_paused(
     *,
     paused: bool,
     rate: WriteLimit,
+    lock_root: Path,
 ) -> MonitorView:
     workspace_id = await permit_monitor_write(session, scope, monitor_id, rate)
-    async with bounded_transaction(session):
+    async with lifecycle_lock(lock_root, monitor_id), bounded_transaction(session):
         monitor = await find_monitor(session, scope, monitor_id, lock_in_workspace=workspace_id)
         if paused != (monitor.state == "PAUSED"):
             now = await transition_time(session, monitor.updated_at)

@@ -15,7 +15,7 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from infrapulse.config import Settings
 
-SCHEMA_HEAD = "0005_transactional_outbox"
+SCHEMA_HEAD = "0006_execution_guard"
 
 
 class Base(DeclarativeBase):

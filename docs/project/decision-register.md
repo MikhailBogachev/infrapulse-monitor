@@ -197,4 +197,11 @@ IP-012 is **COMPLETED AND MERGED** in [PR #13](https://github.com/MikhailBogache
 The squash commit is `15a91427cb43ec8d8f91f7e3d49e503a3fc5423a`.
 [Mandatory CI run 52754363768](https://github.com/MikhailBogachev/infrapulse-monitor/actions/runs/52754363768)
 passed 5/5 jobs on PR HEAD `a35a2f0767ebfecbaec9a34b018fecc868cf51c4`.
-Stage 05, M2 and [IP-013](../development/backend-development-plan.md#ip-013) are **IN PROGRESS**.
+
+<a id="ip-013-closure"></a>
+
+## IP-013 closure
+
+IP-013 is **COMPLETED AND MERGED** in [PR #14](https://github.com/MikhailBogachev/infrapulse-monitor/pull/14), squash `06f5c96931ee8b42673290f311f152c1f81623f2`. [CI run 52891438340](https://github.com/MikhailBogachev/infrapulse-monitor/actions/runs/52891438340) passed all five required jobs on PR HEAD `f8cd3e9d6c67a51c5cc372fdc303fd32c34f79c7`. The native Linux production egress fixture verified both worker generations, including fail-closed admission and rule enforcement.
+
+Stage 05, M2 and [IP-014](../development/backend-development-plan.md#ip-014) are **IN PROGRESS**.

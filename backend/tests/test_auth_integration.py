@@ -84,7 +84,7 @@ def database(auth_database: Settings) -> Iterator[Settings]:
             session.execute(
                 text(
                     "TRUNCATE user_account, workspace, refresh_family, refresh_token, "
-                    "monitor, schedule_epoch, outbox, outbox_budget"
+                    "monitor, schedule_epoch, outbox, outbox_budget, execution_claim"
                 )
             )
             session.execute(
@@ -100,7 +100,10 @@ def database(auth_database: Settings) -> Iterator[Settings]:
 
 @pytest.fixture
 def settings(
-    database: Settings, redis_server: DockerContainer, auth_config: dict[str, str | SecretStr]
+    database: Settings,
+    redis_server: DockerContainer,
+    auth_config: dict[str, str | SecretStr],
+    tmp_path: Path,
 ) -> Settings:
     return database.model_copy(
         update={
@@ -112,6 +115,7 @@ def settings(
             "registration_enabled": False,
             "trusted_proxy": ip_address(TRUSTED_EDGE),
             "readiness_timeout": 0.4,
+            "execution_lock_dir": tmp_path,
         }
     )
 
