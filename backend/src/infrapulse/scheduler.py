@@ -51,13 +51,13 @@ def supervise() -> int:
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
     HEALTH.mkdir(exist_ok=True)
-    (HEALTH / "control.ready").unlink(missing_ok=True)
     with (STATE / "beat.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             log.error("scheduler_child_exited")
             return 1
+        (HEALTH / "control.ready").unlink(missing_ok=True)
         children: list[subprocess.Popen[bytes]] = []
         try:
             for name, args in (

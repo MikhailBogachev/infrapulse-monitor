@@ -15,7 +15,7 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from infrapulse.config import Settings
 
-SCHEMA_HEAD = "0006_execution_guard"
+SCHEMA_HEAD = "0007_check_execution"
 
 
 class Base(DeclarativeBase):

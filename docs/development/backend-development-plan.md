@@ -8,7 +8,8 @@
 | Stage 00–04 | COMPLETED AND APPROVED |
 | IP-007 | COMPLETED AND MERGED |
 | Backend Development Plan and BP-001–BP-010 | APPROVED · 2026-11-30 |
-| Stage 05 and M2 — Secure Monitoring Foundation | IN PROGRESS |
+| Stage 05 and M3 — Monitoring Business Core | IN PROGRESS |
+| M2 — Secure Monitoring Foundation | COMPLETED |
 | M1 — Application Foundation | COMPLETED |
 | IP-008-P0 | COMPLETED AND MERGED |
 | IP-008 | COMPLETED AND MERGED · PR #9 |
@@ -17,8 +18,9 @@
 | IP-011 | COMPLETED AND MERGED in PR #12. [Closure evidence](../project/decision-register.md#ip-011-closure). |
 | IP-012 | COMPLETED AND MERGED in PR #13. [Closure evidence](../project/decision-register.md#ip-012-closure). |
 | IP-013 | COMPLETED AND MERGED in PR #14 |
-| IP-014 | IN PROGRESS |
-| IP-015–IP-020 | PENDING |
+| IP-014 | COMPLETED AND MERGED in PR #15. [Closure evidence](../project/decision-register.md#ip-014-closure). |
+| IP-015 | IN PROGRESS |
+| IP-016–IP-020 | PENDING |
 | Stage 06–09 | PENDING |
 
 This plan defines the order, acceptance and evidence for Stage 05. The [PRD](../product/prd.md), [SRS](../product/srs.md), [business rules](../product/business-rules.md), [acceptance criteria](../product/acceptance-criteria.md), [backlog](../product/product-backlog.md) and [system design](../architecture/system-architecture.md) govern the implementation. See [Stage 04 setup](setup.md), the [six accepted experiments](technical-spikes.md) and [IP-007 Final Owner Acceptance](../project/decision-register.md#ip-007-verification) for the verified starting point.
@@ -171,16 +173,18 @@ Security-critical. Apply the [approved outbound policy](../architecture/security
 
 ### IP-014 — Worker Execution Guard
 
-IP-014 is **IN PROGRESS**. See the [execution guard evidence](../product/requirements-traceability-matrix.md#ip-014-implementation-evidence) and [host recovery procedure](setup.md#worker-execution-guard).
+IP-014 is **COMPLETED AND MERGED** in PR #15. See the [execution guard evidence](../product/requirements-traceability-matrix.md#ip-014-implementation-evidence) and [host recovery procedure](setup.md#worker-execution-guard).
 
 Reliability-critical. Integrate [AD-014](../project/decision-register.md#ad-014), the shared per-monitor start and execution locks, durable lease and execution/configuration identity, prefork child ownership and exact prior-generation termination proof. Use only minimal coordination storage and controlled fixtures.
 
 - Verify scheduled and manual entry points use the same guard, a duplicate or expired lease cannot overlap, and a DB disconnect cannot release OS protection. Race start against pause and verify queued invalidation at the start boundary.
-- Verify soft/hard deadlines, full exit or confirmed socket closure before successor execution, stable host lock identity across recreation, and fail-closed handling of unknown prior owners. Capture runtime evidence of no overlapping InfraPulse HTTP/TLS connections. Use IP-013 phase boundaries for integrated proof and the approved lock order. R-03 remains open pending production evidence.
+- Verify soft/hard deadlines, full exit or confirmed socket closure before successor execution, stable host lock identity across recreation, and fail-closed handling of unknown prior owners. Capture runtime evidence of no overlapping InfraPulse HTTP/TLS connections. Use IP-013 phase boundaries for integrated proof and the approved lock order. R-03 remains open for product integration evidence.
 
 <a id="ip-015"></a>
 
 ### IP-015 — Scheduler & Check Execution
+
+IP-015 is **IN PROGRESS**. See the [implementation evidence](../product/requirements-traceability-matrix.md#ip-015-implementation-evidence) and [operating notes](setup.md#scheduler-and-check-execution).
 
 Extend the Stage 04 supervisor with production Beat/control ticks and dispatch. Use bounded due batches with `FOR UPDATE SKIP LOCKED`, atomic reservation/cursor/outbox writes, execution orchestration and guarded stale recovery. Add the scoped asynchronous manual request and progress contract.
 
@@ -327,7 +331,7 @@ Use milestone checkpoints to review the task evidence and integration state.
 
 ## Risks and limitations
 
-The [Risk Register](../project/risk-register.md) remains authoritative. R-02 and R-03 are open until verified on production implementation in IP-013/014 with integrated evidence in IP-020. The native Linux jobs and Stage 04 fixtures establish a starting point; schedule suitable Linux runtime access before those tasks. A separate host is unconfirmed.
+The [Risk Register](../project/risk-register.md) remains authoritative. IP-013 and IP-014 verified production egress and exclusion independently. R-02 and R-03 remain open for integrated evidence in IP-020. The native Linux jobs and Stage 04 fixtures establish a starting point; schedule suitable Linux runtime access before those tasks. A separate host is unconfirmed.
 
 IP-009/010 address identity, secret handling and tenant isolation (R-11, R-14, R-15). IP-012/015/016 address loss, duplicate processing, scheduler delays and duplicate or false incidents (R-03–R-05, R-16). IP-017 handles provider outage and ambiguous delivery (R-07). IP-018/019 address query cost, partition/ledger growth and cleanup (R-06), with Stage 07 load evidence outstanding. Control scope and unnecessary complexity through R-01 and task reviews under R-08. Preserve the documented non-blocking Node.js 20 warning for the pinned `actions/upload-artifact` action as [Stage 04 technical debt](technical-spikes.md#approved-ci-evidence).
 
@@ -341,6 +345,19 @@ Use existing decisions for the local operator bootstrap, refresh family locking 
 
 **Deferred verification.** [Stage 07 — Argon2id Reference Host Verification](../project/roadmap.md#stage-07-argon2id) will measure hashing and password verification latency and the per-process memory budget on the reference Linux host. The [local measurements](setup.md#authentication-and-session-management) are preliminary.
 
+### IP-015 initial pass settings
+
+Beat emits a one-second tick for each independent pass. Ticks expire after two seconds.
+A dispatch transaction takes at most 32 monitors in due order. Queued reconciliation
+and guarded recovery each inspect at most 16 candidates per pass. Guarded recovery
+can use up to four of those places for unresolved legacy claims. The scheduler
+keeps two control children and the check worker keeps two check children. Dispatch
+and queued reconciliation run separately from the existing eight-item relay pass.
+Guarded recovery runs in the check pool with a bounded candidate scan that
+continues past deferred owners. These limits bound row locks and work per pass
+and allow later due monitors to advance without replaying older slots. They are
+initial operational settings. Stage 07 measures throughput and scheduling delay.
+
 ### Open parameters
 
 | Open parameter | Task | Existing constraint | Owner Approval | Latest decision point |
@@ -349,7 +366,7 @@ Use existing decisions for the local operator bootstrap, refresh family locking 
 | Relay claim duration, reconciliation age and batch size | IP-012 | Use approved publication budget, deadline, bounded transactions and durable recovery | No for operational tuning | Before recovery tests |
 | Header resource and DNS preparation budgets | IP-013 | Header-only probe with no body download, separate bounded DNS preparation and configured target deadline | No within approved phase model | Before transport tests |
 | Execution lease, process deadlines and settlement/shutdown margins | IP-014 | Lease never authorizes overlap; hard deadline covers preparation, request and settlement; require exact termination proof | No for tuning within design | Before native Linux lifecycle tests |
-| Dispatch and recovery batch/capacity settings | IP-015 | Approved initial tick and deadline, fairness, bounded passes and no catch-up probe storm | No for operational tuning | Before scheduler concurrency tests |
+| Dispatch and recovery batch/capacity settings | IP-015 | See [initial pass settings](#ip-015-initial-pass-settings) | No for operational tuning | Set before scheduler concurrency tests |
 | Cursor expiry duration | IP-010 | 15 minutes from the first workspace page, with no extension on continuation | No for operational tuning | Set in IP-010 |
 | Future partition creation horizon | IP-016/019 | Six-hour UTC partitions, no default partition, startup coverage; hourly maintenance and approved expiry | No for operational tuning | Initial coverage before IP-016 settlement, rolling horizon before IP-019 maintenance |
 

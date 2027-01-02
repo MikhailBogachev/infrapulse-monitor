@@ -20,12 +20,15 @@ from amqp import Channel, spec
 from celery import Celery
 from infrapulse.config import Settings
 from infrapulse.database import SCHEMA_HEAD, make_sync_sessions
+from infrapulse.execution.dispatch import current_envelope, dispatch_due, reference
+from infrapulse.execution.reservations import CheckExecution
 from infrapulse.messaging import outbox
 from infrapulse.messaging.envelope import Envelope, Kind, WorkRef
 from infrapulse.messaging.models import Outbox, PublicationBudget
 from infrapulse.messaging.outbox import Claim, Failure, Relay
 from infrapulse.messaging.publisher import RabbitPublisher, Route
 from infrapulse.messaging.topology import DEAD_EXCHANGE, WORK_EXCHANGE, dead_queue, work_queue
+from infrapulse.monitors.models import Monitor
 from pydantic import SecretStr
 from sqlalchemy import Engine, select, text
 from sqlalchemy.exc import DBAPIError
@@ -95,7 +98,15 @@ def snapshots(session: Session) -> tuple[object, ...]:
     return (
         session.execute(text("SELECT * FROM user_account")).all(),
         session.execute(text("SELECT * FROM workspace ORDER BY id")).all(),
-        session.execute(text("SELECT * FROM monitor")).all(),
+        session.execute(
+            text(
+                "SELECT id, workspace_id, name, url, method, interval_seconds, timeout_seconds, "
+                "failure_threshold, recovery_threshold, state, configuration_version, "
+                "failure_streak, recovery_streak, schedule_epoch_id, next_check_at, "
+                "created_at, updated_at, deleted_at "
+                "FROM monitor"
+            )
+        ).all(),
         session.execute(text("SELECT * FROM schedule_epoch")).all(),
         session.execute(text("SELECT * FROM refresh_family")).all(),
         session.execute(text("SELECT * FROM refresh_token")).all(),
@@ -144,7 +155,7 @@ class Fixture:
         return publish(self.broker, envelope)
 
     def create(self) -> Envelope:
-        work = WorkRef(self.workspace_id, Kind.CHECK, uuid4())
+        work = WorkRef(self.workspace_id, Kind.TRANSITION, uuid4())
         with self.sessions.begin() as session:
             insert_job(session, work)
             return outbox.enqueue(session, work)
@@ -314,20 +325,20 @@ def receive(channel: pika.adapters.blocking_connection.BlockingChannel, queue: s
     pytest.fail(f"No delivery arrived on {queue}")
 
 
-def decode(delivery: tuple) -> Envelope:
+def decode(delivery: tuple, *, task: str = TASK) -> Envelope:
     _, properties, body = delivery
     args, kwargs, callbacks = json.loads(body)
     assert not kwargs and not any(callbacks.values())
     assert len(args) == 1
     envelope = Envelope.from_wire(args[0])
     assert properties.message_id == properties.headers["id"] == str(envelope.outbox_id)
-    assert properties.headers["task"] == TASK and properties.delivery_mode == 2
+    assert properties.headers["task"] == task and properties.delivery_mode == 2
     return envelope
 
 
 def publish(url: str, envelope: Envelope) -> Failure | None:
     with Celery("ip012.publisher", broker=url) as app:
-        return RabbitPublisher(app, {Kind.CHECK: Route(LANE, TASK)}).publish(envelope)
+        return RabbitPublisher(app, {Kind.TRANSITION: Route(LANE, TASK)}).publish(envelope)
 
 
 def consume_effect(
@@ -451,7 +462,7 @@ def test_commit_and_rollback_are_atomic(fixture: Fixture) -> None:
         assert outbox.enqueue(session, committed.work) == committed
     assert observed_effect(fixture, committed.work) == ([], False)
     assert inspect(fixture, committed) == ("pending", 0, None)
-    work = WorkRef(fixture.workspace_id, Kind.CHECK, uuid4())
+    work = WorkRef(fixture.workspace_id, Kind.TRANSITION, uuid4())
     with pytest.raises(RuntimeError, match="abort fixture"), fixture.sessions.begin() as session:
         insert_job(session, work)
         rolled_back = outbox.enqueue(session, work)
@@ -843,3 +854,43 @@ def test_expired_deadline_spends_no_publish_attempt(fixture: Fixture) -> None:
         assert not outbox.operator_replay(
             session, envelope, eligible=eligible, expected_attempt_count=0
         )
+
+
+def test_check_reservation_survives_broker_loss(fixture: Fixture) -> None:
+    with Celery("ip015.outage", broker=fixture.broker).connection_for_write() as connection:
+        with connection.channel() as channel:
+            for queue in (dead_queue("check"), work_queue("check")):
+                queue(channel).declare()
+    with fixture.sessions.begin() as session:
+        monitor = session.scalars(select(Monitor)).one()
+        monitor.next_check_at = session.scalar(text("SELECT now() - interval '1 second'"))
+        assert dispatch_due(session, fixture.settings) == 1
+        check = session.scalars(select(CheckExecution)).one()
+        envelope = current_envelope(session, reference(check))
+        assert envelope is not None
+        cursor = monitor.next_check_at
+
+    task_name = "infrapulse.check.execute"
+    publisher = RabbitPublisher(
+        Celery("ip015.publisher", broker=fixture.broker), {Kind.CHECK: Route("check", task_name)}
+    )
+    relay = Relay(fixture.sessions, fixture.settings, kinds=(Kind.CHECK,))
+    compose("exec", "-T", "rabbitmq", "rabbitmqctl", "-q", "stop_app")
+    try:
+        assert relay.run_batch(publisher.publish) == 1
+        assert inspect(fixture, envelope) == ("pending", 1, Failure.BROKER_ERROR)
+    finally:
+        compose("exec", "-T", "rabbitmq", "rabbitmqctl", "-q", "start_app")
+        compose("exec", "-T", "rabbitmq", "rabbitmq-diagnostics", "-q", "check_port_connectivity")
+    with fixture.sessions() as session:
+        current = session.get(CheckExecution, check.id)
+        assert current is not None and current.status == "QUEUED" and current.claims == 0
+        assert current_envelope(session, reference(current)) == envelope
+        assert session.get(Monitor, monitor.id).next_check_at == cursor
+    due(fixture, envelope)
+    assert relay.run_batch(publisher.publish) == 1
+    assert inspect(fixture, envelope) == ("published", 2, None)
+    with broker_channel(fixture.broker) as channel:
+        delivery = receive(channel, "check")
+        assert decode(delivery, task=task_name) == envelope
+        channel.basic_ack(delivery[0].delivery_tag)

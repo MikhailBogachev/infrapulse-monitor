@@ -58,9 +58,13 @@ composite FK reference from the one populated kind-specific UUID and indexes eac
 kind's workspace, reference and generation. Claim and retry timestamps use DB time.
 A separate deadline limits publication where the caller supplies one.
 
-The execution, transition and delivery tables arrive in IP-015, IP-016 and IP-017.
-Their migrations add the corresponding composite foreign keys to the authoritative
-tables before their producers are enabled. Keep the budget for the lifetime of the
+Revision `0007_check_execution` adds the execution ledger, schedule gaps, monitor
+sequence and last manual acceptance. It enforces the composite check outbox FK.
+The existing guard claim stores the scoped reservation reference and continues to own
+attempt identity, lease, owner, lock inodes and the network-start marker. Claims from
+revision `0006_execution_guard` retain their existing fields and have a null reservation
+reference. An unresolved legacy claim continues to fence its monitor until guarded recovery.
+IP-016 and IP-017 add the corresponding scoped FKs for transitions and deliveries. Keep the budget for the lifetime of the
 recoverable job, including across wakeup generations. On eligible retention cleanup,
 remove outbox rows before their publication budget and referenced jobs.
 

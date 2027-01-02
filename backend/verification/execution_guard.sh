@@ -33,7 +33,7 @@ cleanup() {
   trap - EXIT
   if (( status != 0 )); then
     "${compose[@]}" ps -a >&2 || true
-    "${compose[@]}" logs --tail=80 worker-checks guard-target migrate >&2 || true
+    "${compose[@]}" logs --tail=80 worker-checks guard-target migrate scheduler >&2 || true
   fi
   if [[ -n $successor ]]; then
     if (( status != 0 )); then docker logs "$successor" >&2 || true; fi
@@ -44,7 +44,7 @@ cleanup() {
   exit "$status"
 }
 trap cleanup EXIT
-trap 'echo "IP-014 fixture failed at line $LINENO" >&2' ERR
+trap 'echo "IP-014/IP-015 fixture failed at line $LINENO" >&2' ERR
 
 chmod 755 "$IP014_FIXTURE_DIR"
 mkdir -m 755 "$IP014_FIXTURE_DIR/proofs"
@@ -70,6 +70,9 @@ services:
   guard-target:
     environment: {PYTHONPATH: "/checkout:/ip014"}
     volumes: [./backend/src:/checkout:ro]
+  scheduler:
+    environment: {PYTHONPATH: /checkout}
+    volumes: [./backend/src:/checkout:ro]
   migrate:
     environment: {PYTHONPATH: /checkout}
     volumes: [./backend/src:/checkout:ro, ./backend/migrations:/app/backend/migrations:ro]
@@ -86,15 +89,43 @@ INSERT INTO workspace VALUES (
   '00000000-0000-0000-0000-00000000008e', '00000000-0000-0000-0000-00000000008d',
   'IP-014 fixture', now(), now()
 );
+CREATE TABLE ip015_fixture_effect (execution_id uuid PRIMARY KEY, origin text NOT NULL);
+GRANT INSERT, SELECT ON ip015_fixture_effect TO infrapulse_app;
 CREATE TABLE ip014_fixture_result (label text PRIMARY KEY, execution_id uuid NOT NULL UNIQUE, status integer);
 GRANT INSERT, SELECT ON ip014_fixture_result TO infrapulse_app;
 SQL
 
 observer() { "${compose[@]}" exec -T api python -m execution_guard_fixture "$@"; }
 start_worker() { "${compose[@]}" up -d --wait --wait-timeout 40 --no-deps worker-checks; }
-observer seed
+"${compose[@]}" exec -T api mkdir /locks/ip014
 "${compose[@]}" up -d --no-deps guard-target
 start_worker
+"${compose[@]}" exec -T api python -m check_execution_fixture
+# Exercise the standard supervisor with a due monitor and the production gate closed.
+"${compose[@]}" exec -T postgres psql -X -v ON_ERROR_STOP=1 -U infrapulse_admin -d infrapulse \
+  -c "UPDATE monitor SET next_check_at = TIMESTAMPTZ '2020-01-01 UTC' WHERE name = 'ip015-manual'"
+"${compose[@]}" up -d --wait --wait-timeout 60 --no-deps scheduler
+scheduler_id=$("${compose[@]}" ps -q scheduler)
+if "${compose[@]}" run --rm --no-deps -T scheduler; then
+  echo "A second scheduler acquired the shared Beat lock" >&2
+  exit 1
+fi
+"${compose[@]}" exec -T scheduler python -m infrapulse.scheduler health
+"${compose[@]}" exec -T scheduler python -c \
+  'import os, signal; from pathlib import Path; os.kill(int(Path("/tmp/infrapulse-scheduler/beat").read_text()), signal.SIGTERM)'
+recovery_deadline=$((SECONDS+45))
+until [[ $(docker inspect -f '{{.RestartCount}} {{.State.Health.Status}}' "$scheduler_id") == "1 healthy" ]]; do
+  (( SECONDS < recovery_deadline ))
+  sleep 0.3
+done
+"${compose[@]}" stop scheduler
+[[ $(docker wait "$scheduler_id") == 0 ]]
+gate=$("${compose[@]}" exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U infrapulse_admin \
+  -d infrapulse -c "SELECT next_check_at < now() FROM monitor WHERE name = 'ip015-manual'" \
+  -c "SELECT count(*) FROM check_execution")
+[[ $gate == $'t\n2' ]]
+echo "IP-015 scheduler: Beat exclusion, readiness, service restart and graceful stop."
+observer seed
 observer races
 for pair in 'kill 2 3' 'deadline 4 5'; do
   read -r action old_sequence new_sequence <<<"$pair"
@@ -151,4 +182,4 @@ else
   echo "INCOMPLETE: host attestation and recovery after replacement require a native Linux runner."
 fi
 stop_successor
-echo "IP-014 fixture completed ($mode)."
+echo "IP-014/IP-015 fixture completed ($mode)."

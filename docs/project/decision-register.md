@@ -204,4 +204,14 @@ passed 5/5 jobs on PR HEAD `a35a2f0767ebfecbaec9a34b018fecc868cf51c4`.
 
 IP-013 is **COMPLETED AND MERGED** in [PR #14](https://github.com/MikhailBogachev/infrapulse-monitor/pull/14), squash `06f5c96931ee8b42673290f311f152c1f81623f2`. [CI run 52891438340](https://github.com/MikhailBogachev/infrapulse-monitor/actions/runs/52891438340) passed all five required jobs on PR HEAD `f8cd3e9d6c67a51c5cc372fdc303fd32c34f79c7`. The native Linux production egress fixture verified both worker generations, including fail-closed admission and rule enforcement.
 
-Stage 05, M2 and [IP-014](../development/backend-development-plan.md#ip-014) are **IN PROGRESS**.
+Stage 05, M2 and [IP-014](../development/backend-development-plan.md#ip-014) remained **IN PROGRESS** at IP-013 closure.
+
+
+## IP-014 closure
+
+IP-014 is **COMPLETED AND MERGED**. [PR #15](https://github.com/MikhailBogachev/infrapulse-monitor/pull/15)
+merged at `2027-01-02T06:24:09Z` with squash commit `99a24a7bd16640421fc576a18ab0453d811d7cb9`.
+[Mandatory CI run 53256532407](https://github.com/MikhailBogachev/infrapulse-monitor/actions/runs/53256532407)
+passed all five jobs on PR HEAD `85a5bc4cc98b520f0b3825da213ff5c831d913ab`. The owner accepted
+the native Linux execution guard and egress regression evidence. M2 is **COMPLETED**.
+Stage 05, M3 and IP-015 are **IN PROGRESS**. IP-016 remains **PENDING**.

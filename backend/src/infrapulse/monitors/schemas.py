@@ -13,6 +13,7 @@ from pydantic import (
 )
 
 from infrapulse.egress.policy import DestinationPolicy
+from infrapulse.execution.schemas import ExecutionView
 from infrapulse.monitors.targets import normalize_target, parse_target
 
 MonitorState = Literal["PENDING", "UP", "DOWN", "PAUSED"]
@@ -92,7 +93,7 @@ class MonitorSummary(BaseModel):
     name: str
     state: MonitorState
     next_check_at: datetime | None
-    latest_manual_execution: None = None
+    latest_manual_execution: ExecutionView | None = None
 
 
 class MonitorView(MonitorSummary):

@@ -13,7 +13,10 @@ from infrapulse.api.problems import ApplicationError
 from infrapulse.auth.models import Workspace
 from infrapulse.database import bounded_transaction
 from infrapulse.egress.policy import DestinationPolicy
+from infrapulse.execution.dispatch import scoped_execution
 from infrapulse.execution.locks import lifecycle_lock
+from infrapulse.execution.reservations import CheckExecution
+from infrapulse.execution.schemas import ExecutionView
 from infrapulse.monitors.models import Monitor, ScheduleEpoch
 from infrapulse.monitors.schemas import (
     MonitorCreate,
@@ -99,12 +102,65 @@ async def list_owned(
     async with bounded_transaction(session):
         await require_workspace(session, scope, workspace_id)
         rows = (await session.scalars(query)).all()
-    return [MonitorSummary.model_validate(row) for row in rows]
+        latest = (
+            (
+                await session.scalars(
+                    select(CheckExecution)
+                    .where(
+                        CheckExecution.workspace_id == workspace_id,
+                        CheckExecution.origin == "MANUAL",
+                        CheckExecution.monitor_id.in_([row.id for row in rows]),
+                    )
+                    .distinct(CheckExecution.monitor_id)
+                    .order_by(
+                        CheckExecution.monitor_id,
+                        CheckExecution.accepted_at.desc(),
+                        CheckExecution.id.desc(),
+                    )
+                )
+            ).all()
+            if rows
+            else []
+        )
+    by_monitor = {row.monitor_id: ExecutionView.model_validate(row) for row in latest}
+    return [
+        MonitorSummary.model_validate(row).model_copy(
+            update={"latest_manual_execution": by_monitor.get(row.id)}
+        )
+        for row in rows
+    ]
 
 
 async def get_owned(session: AsyncSession, scope: WorkspaceScope, monitor_id: UUID) -> MonitorView:
     async with bounded_transaction(session):
-        return MonitorView.model_validate(await find_monitor(session, scope, monitor_id))
+        return await monitor_view(session, await find_monitor(session, scope, monitor_id))
+
+
+async def monitor_view(session: AsyncSession, monitor: Monitor) -> MonitorView:
+    view = MonitorView.model_validate(monitor)
+    if monitor.last_manual_accepted_at is None:
+        return view
+    latest = await session.scalar(
+        scoped_execution(monitor)
+        .where(CheckExecution.origin == "MANUAL")
+        .order_by(CheckExecution.accepted_at.desc(), CheckExecution.id.desc())
+        .limit(1)
+    )
+    if latest is not None:
+        view.latest_manual_execution = ExecutionView.model_validate(latest)
+    return view
+
+
+async def invalidate_queued(session: AsyncSession, monitor: Monitor, now: datetime) -> None:
+    await session.execute(
+        update(CheckExecution)
+        .where(
+            CheckExecution.workspace_id == monitor.workspace_id,
+            CheckExecution.monitor_id == monitor.id,
+            CheckExecution.status == "QUEUED",
+        )
+        .values(status="SKIPPED", ended_at=now, diagnostic_code="configuration_changed")
+    )
 
 
 async def transition_time(session: AsyncSession, previous: datetime | None = None) -> datetime:
@@ -238,7 +294,8 @@ async def edit_owned(
             monitor.updated_at = now
             if interval_changed:
                 await write_epoch(session, monitor, now)
-        result = MonitorView.model_validate(monitor)
+            await invalidate_queued(session, monitor, now)
+        result = await monitor_view(session, monitor)
     return result
 
 
@@ -260,5 +317,6 @@ async def set_paused(
             monitor.failure_streak = monitor.recovery_streak = 0
             monitor.updated_at = now
             await write_epoch(session, monitor, now)
-        result = MonitorView.model_validate(monitor)
+            await invalidate_queued(session, monitor, now)
+        result = await monitor_view(session, monitor)
     return result

@@ -21,7 +21,9 @@ from infrapulse.api.v1.workspaces import (
     pagination_clock,
 )
 from infrapulse.egress.policy import DestinationPolicy
+from infrapulse.execution import manual, settlement
 from infrapulse.execution.locks import LockUnavailable
+from infrapulse.execution.schemas import ExecutionView
 from infrapulse.monitors import service
 from infrapulse.monitors.pagination import MonitorListing
 from infrapulse.monitors.schemas import (
@@ -189,3 +191,48 @@ async def resume_monitor(
         rate=partial(rate, request, "monitor_write"),
         lock_root=request.app.state.settings.execution_lock_dir,
     )
+
+
+def settlement_ready() -> bool:
+    return settlement.PRODUCTION_SETTLEMENT is not None
+
+
+@router.post(
+    "/{id}/checks",
+    status_code=202,
+    responses={
+        202: {"headers": {"Location": {"schema": {"type": "string"}}}},
+        404: MONITOR_MISSING,
+        409: problem_response("Monitor is paused or has an active execution"),
+        413: BODY_TOO_LARGE,
+    },
+)
+async def run_manual_check(
+    request: Request,
+    response: Response,
+    id: UUID,
+    data: MonitorAction,
+    scope: OwnedScope,
+    session: WorkspaceSession,
+    ready: Annotated[bool, Depends(settlement_ready)],
+) -> ExecutionView:
+    execution = await manual.accept_manual(
+        session,
+        scope,
+        id,
+        partial(rate, request, "monitor_write"),
+        request.app.state.settings,
+        settlement_ready=ready,
+    )
+    response.headers["Location"] = f"/api/v1/monitors/{id}/checks/{execution.id}"
+    return execution
+
+
+@router.get(
+    "/{id}/checks/{execution_id}",
+    responses={404: problem_response("Monitor or execution absent or outside the owner's scope")},
+)
+async def get_check_execution(
+    id: UUID, execution_id: UUID, scope: OwnedScope, session: WorkspaceSession
+) -> ExecutionView:
+    return await manual.progress(session, scope, id, execution_id)

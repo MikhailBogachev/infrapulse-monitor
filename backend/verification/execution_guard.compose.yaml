@@ -11,7 +11,7 @@ services:
     environment:
       PYTHONPATH: /ip014
     command:
-      [celery, -A, "execution_guard_fixture:app", worker, -Q, check, --pool=prefork, --concurrency=2, -n, "guard-fixture@%h", --pidfile=/tmp/infrapulse-worker.pid]
+      [celery, -A, "check_execution_fixture:app", worker, -Q, check, --pool=prefork, --concurrency=2, -n, "guard-fixture@%h", --pidfile=/tmp/infrapulse-worker.pid]
     volumes:
       - ./backend/verification:/ip014:ro
       - ${IP014_FIXTURE_DIR:?Expected a disposable fixture directory}:/ip014-data:ro

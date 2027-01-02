@@ -8,7 +8,7 @@ Repository documentation is the primary source of project context. Before work, 
 - Stage 02 — System Design is COMPLETED AND APPROVED.
 - Stage 03 — UI/UX is COMPLETED AND APPROVED.
 - Stage 04 — Development Setup is COMPLETED AND APPROVED.
-- Stage 05 — Backend and M2 — Secure Monitoring Foundation are IN PROGRESS. M1 — Application Foundation is COMPLETED. The [Backend Development Plan](docs/development/backend-development-plan.md) is APPROVED.
+- Stage 05 — Backend and M3 — Monitoring Business Core are IN PROGRESS. M1 — Application Foundation and M2 — Secure Monitoring Foundation are COMPLETED. The [Backend Development Plan](docs/development/backend-development-plan.md) is APPROVED.
 - IP-000 — Project Context Initialization is accepted.
 - IP-001 — Project Initialization Baseline Corrections is complete and merged.
 - IP-002 — Product Discovery Decision Review is approved.
@@ -23,7 +23,8 @@ Repository documentation is the primary source of project context. Before work, 
 - IP-011 — Monitor Management is COMPLETED AND MERGED in PR #12. See [IP-011 closure evidence](docs/project/decision-register.md#ip-011-closure).
 - IP-012 — Transactional Outbox & Messaging is COMPLETED AND MERGED in PR #13. See [IP-012 closure evidence](docs/project/decision-register.md#ip-012-closure).
 - IP-013 — Secure HTTP Transport & Egress Enforcement is COMPLETED AND MERGED in PR #14. See [IP-013 closure evidence](docs/project/decision-register.md#ip-013-closure).
-- IP-014 — Worker Execution Guard is IN PROGRESS. The owner controls the start of each subsequent task.
+- IP-014 — Worker Execution Guard is COMPLETED AND MERGED in PR #15. See [IP-014 closure evidence](docs/project/decision-register.md#ip-014-closure).
+- IP-015 — Scheduler & Check Execution is IN PROGRESS. The owner controls the start of each subsequent task.
 
 ## Product requirements
 
