@@ -226,7 +226,7 @@ docker network create --driver bridge --ipv6 \
   infrapulse-check-edge
 ```
 
-Set `INFRAPULSE_EGRESS_POLICY` to an absolute, operator-owned path that is readable by the runtime container. Prepare the secrets and build the images before starting the deployment services. Start the check worker separately so the host can provision it within its startup window.
+Set `INFRAPULSE_EGRESS_POLICY` to an absolute, operator-owned path that is readable by the runtime container. Prepare the [host exit proof directory](#worker-execution-guard) before creating the check worker. Prepare the secrets and build the images before starting the deployment services. Start the check worker separately so the host can provision it within its startup window.
 
 ```bash
 export INFRAPULSE_EGRESS_POLICY=/etc/infrapulse/check-egress.json
@@ -241,9 +241,9 @@ sudo env PYTHONPATH="$PWD/backend/src" "$PWD/.venv/bin/python" \
 
 The check worker starts with `network_mode: none` and exits after 30 seconds if the host cannot grant admission. The host installs default-deny input/output rules in the worker namespace, plus host input and post-DNAT forwarding controls, before adding either veth. It verifies both live rulesets and the mounted policy before publishing the receipt. The worker verifies the receipt against its current namespace and policy bytes in root-owned tmpfs. The production overlay uses numeric DB and broker addresses. Host policy permits their configured IPv4/IPv6 peers on TCP 5432 and 5672, the selected resolver on TCP/UDP 53, IPv6 neighbor discovery and eligible target traffic. The namespace blocks loopback access, including the Docker stub resolver. The host forwarding hook denies DNAT on worker flows.
 
-For changes, drain and stop the old check worker, confirm its attachments have disappeared, update the versioned policy and recreate the API and check worker. If provisioning fails, inspect the reported Linux or Docker error, remove the stopped check worker container and repeat on a fresh instance. Keep the affected workload stopped during firewall or route changes. Firewall administration is trusted and the admission receipt attests the startup check. The runtime has no target execution caller in IP-013.
+For changes, capture the old generation, drain and stop the check worker, and attest exit as described in the [worker guard procedure](#worker-execution-guard). Confirm its attachments have disappeared, update the versioned policy and recreate the API and check worker. If provisioning fails, inspect the reported Linux or Docker error, remove the stopped check worker container and repeat on a fresh instance. Keep the affected workload stopped during firewall or route changes. Firewall administration is trusted and the admission receipt attests the startup check. Product check dispatch is assigned to IP-015.
 
-Run `make test-secure-transport` after `make spike-runner` for fixture-local HTTP(S) evidence. Run `sudo make test-linux-egress` on a disposable native Linux runner with the fixture image preloaded. This target enters fresh mount and network namespaces and runs production provisioning against controlled peers. [IP-013 evidence](../product/requirements-traceability-matrix.md#ip-013-implementation-evidence) tracks the outstanding native run.
+Run `make test-secure-transport` after `make spike-runner` for fixture-local HTTP(S) evidence. Run `sudo make test-linux-egress` on a disposable native Linux runner with the fixture image preloaded. This target enters fresh mount and network namespaces and runs production provisioning against controlled peers. [IP-013 evidence](../product/requirements-traceability-matrix.md#ip-013-implementation-evidence) links the accepted native run.
 
 ## Transactional outbox
 
@@ -332,3 +332,31 @@ synthetic consumer on the existing control lane.
 | New database roles are missing | Confirm the selected volume was initialized with the current project and matching secret files. Use a fresh project name to verify empty-volume initialization. |
 | Chromium launch fails due to host permissions | Use `make browser-container` with the running Compose project. It reaches Nginx through the private ingress bridge. |
 | Compose cannot allocate the local port | Choose an unused `INFRAPULSE_PORT` and set `INFRAPULSE_BASE_URL` for the host smoke check. |
+
+## Worker execution guard
+
+Use the same Compose project and local `execution-locks` volume for the API, check worker and replacement. The API and check worker run as UID 10001 and open the same per-monitor files under `/locks`. Reclaim lock files only offline after verifying that all participants have stopped. The check worker opens its own descriptors after prefork. Maintain the Linux admission procedure above for each generation.
+
+Create a root-owned attestation directory on the Linux host and keep its bind mount read-only in the worker. The default is `/var/lib/infrapulse/guard-exits`. Set `INFRAPULSE_GUARD_PROOFS` to override the host path.
+
+```bash
+sudo install -d -o root -g root -m 0755 /var/lib/infrapulse/guard-exits
+worker_id=$("${dc[@]}" ps -q worker-checks)
+sudo env PYTHONPATH="$PWD/backend/src" python3 -m infrapulse.execution.host_exit capture "$worker_id"
+"${dc[@]}" stop worker-checks
+sudo env PYTHONPATH="$PWD/backend/src" python3 -m infrapulse.execution.host_exit attest "$worker_id"
+```
+
+Run capture while the original container is present and running. Run attest before removing the stopped container. For a custom directory pass the same `--proof-dir` to both commands before the operation. Capture binds the generation to the full Docker ID, private PID namespace, host boot, namespace-init birth and observed process incarnations. Attest requires Docker exit for that exact start, an empty or removed cgroup v2 subtree and disappearance of the recorded incarnations. Same-generation recovery observes the recorded child's PID and birth through procfs and waits through the zombie state. A missing, stale or mismatched proof, changed lock inode or unsupported host boot leaves the old claim fenced. Preserve the old container and capture record until attestation succeeds. The operator can inspect `execution_claim.lease_until` and the recorded owner for unresolved work.
+
+### Verification commands
+
+`make test-execution-guard` exercises the disposable Compose fixture and its private TLS target. On a disposable native Linux runner with rootful Docker Engine, Compose, cgroup v2 and OpenSSL, run:
+
+```bash
+mkdir -p spike-logs
+set -o pipefail
+sudo make test-linux-execution-guard 2>&1 | tee spike-logs/ip014-execution-guard.log
+```
+
+The native run verifies host exit refusal while the original generation lives, absent and mismatched proofs, successful host attestation, identical lock device/inode pairs across containers, peer-observed close before successor accept and stale-result rejection. The required `linux-compose-topology` job publishes the log in the `linux-compose-topology` artifact. The required `linux-egress-fixture` job independently retains production IP-013 admission, filtering and worker replacement coverage. Docker Desktop runs provide local fixture evidence.

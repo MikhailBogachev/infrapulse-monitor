@@ -105,3 +105,10 @@ test-linux-egress:
 		exit 2; \
 	fi
 	unshare --mount --net -- bash backend/verification/linux_egress.sh "$$(readlink /proc/self/ns/net)"
+
+.PHONY: test-execution-guard test-linux-execution-guard
+test-execution-guard:
+	bash backend/verification/execution_guard.sh local
+
+test-linux-execution-guard:
+	bash backend/verification/execution_guard.sh native

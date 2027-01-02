@@ -3,7 +3,7 @@ import json
 import socket
 from datetime import datetime, timedelta
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -11,6 +11,7 @@ from infrapulse.config import Settings
 from infrapulse.database import SCHEMA_HEAD, make_sync_sessions
 from infrapulse.egress.dns import Resolver
 from infrapulse.egress.transport import HTTPProbe
+from infrapulse.execution.locks import try_lock
 from infrapulse.messaging import outbox
 from kombu import Producer
 from redis.exceptions import ConnectionError as RedisConnectionError
@@ -548,6 +549,32 @@ def test_lifecycle_and_save_paths_have_no_target_io(
         engine.dispose()
 
 
+def test_lifecycle_routes_refuse_a_held_start_lock(
+    settings: Settings, database_env: dict[str, str]
+) -> None:
+    seeded(database_env)
+
+    async def exercise() -> None:
+        async with browser(settings) as (client, _):
+            headers = access_headers(await login(client))
+            workspace = await workspace_id(client, headers)
+            path, monitor = await create(client, headers, workspace)
+            with try_lock(settings.execution_lock_dir, UUID(monitor["id"]), "start"):
+                paused = await client.post(f"{path}/pause", headers=headers, json={})
+                problem(paused, 503, "dependency_unavailable")
+                edited = await client.patch(
+                    path,
+                    headers=headers,
+                    json={"name": "Blocked", "expected_configuration_version": 1},
+                )
+                problem(edited, 503, "dependency_unavailable")
+                assert (await client.get(path, headers=headers)).json() == monitor
+            paused = await client.post(f"{path}/pause", headers=headers, json={})
+            assert paused.status_code == 200 and paused.json()["state"] == "PAUSED"
+
+    asyncio.run(exercise())
+
+
 def test_monitor_migration_and_runtime_grants(
     database: Settings, settings: Settings, database_env: dict[str, str]
 ) -> None:
@@ -606,6 +633,41 @@ def test_monitor_migration_and_runtime_grants(
                 assert rejected.value.orig.sqlstate == code
             assert migrate("downgrade", "0003_workspace_access").returncode != 0
             assert (await client.get(path, headers=access_headers(renewed))).json() == monitor
+
+            with admin() as session:
+                before_guard = session.execute(
+                    text(
+                        "SELECT row_to_json(m), row_to_json(e) FROM monitor m "
+                        "JOIN schedule_epoch e ON e.monitor_id = m.id"
+                    )
+                ).one()
+            for args in (
+                ("downgrade", "0005_transactional_outbox"),
+                ("upgrade", "head"),
+                ("check",),
+            ):
+                migrated = migrate(*args)
+                assert migrated.returncode == 0, migrated.stdout + migrated.stderr
+            with admin() as session:
+                assert (
+                    session.execute(
+                        text(
+                            "SELECT row_to_json(m), row_to_json(e) FROM monitor m "
+                            "JOIN schedule_epoch e ON e.monitor_id = m.id"
+                        )
+                    ).one()
+                    == before_guard
+                )
+                assert session.scalar(text("SELECT count(*) FROM execution_claim")) == 0
+            for sql in (
+                "DELETE FROM execution_claim",
+                "UPDATE execution_claim SET monitor_id=monitor_id",
+                "UPDATE execution_claim SET workspace_id=workspace_id",
+                "ALTER TABLE execution_claim ADD COLUMN nope int",
+            ):
+                with pytest.raises(DBAPIError) as rejected, runtime.begin() as session:
+                    session.execute(text(sql))
+                assert rejected.value.orig.sqlstate == "42501"
 
     try:
         initial = migrate("downgrade", "0003_workspace_access")

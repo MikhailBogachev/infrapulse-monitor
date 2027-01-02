@@ -1,0 +1,41 @@
+services:
+  api:
+    secrets: [infrapulse_broker_password]
+    environment:
+      PYTHONPATH: /ip014
+    volumes:
+      - ./backend/verification:/ip014:ro
+  worker-checks:
+    labels:
+      org.infrapulse.egress: host-managed
+    environment:
+      PYTHONPATH: /ip014
+    command:
+      [celery, -A, "execution_guard_fixture:app", worker, -Q, check, --pool=prefork, --concurrency=2, -n, "guard-fixture@%h", --pidfile=/tmp/infrapulse-worker.pid]
+    volumes:
+      - ./backend/verification:/ip014:ro
+      - ${IP014_FIXTURE_DIR:?Expected a disposable fixture directory}:/ip014-data:ro
+      - ${IP014_FIXTURE_DIR}/proofs:/run/infrapulse-guard-exits:ro
+  guard-target:
+    image: ${COMPOSE_PROJECT_NAME}-backend:stage04
+    pull_policy: never
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    command: [python, /ip014/execution_guard_fixture.py, target]
+    environment:
+      INFRAPULSE_BROKER_PASSWORD: synthetic-target
+    networks:
+      control:
+        ipv4_address: 10.214.14.20
+    volumes:
+      - execution-locks:/locks
+      - ./backend/verification:/ip014:ro
+      - ${IP014_FIXTURE_DIR}/cert.pem:/ip014-data/cert.pem:ro
+      - ${IP014_FIXTURE_DIR}/key.pem:/ip014-data/key.pem:ro
+
+networks:
+  control:
+    ipam:
+      config:
+        - subnet: 10.214.14.0/24

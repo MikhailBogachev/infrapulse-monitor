@@ -87,6 +87,7 @@ services:
 
   worker-checks:
     <<: *worker
+    stop_grace_period: 50s
     entrypoint: [python, -m, infrapulse.egress.start]
     environment:
       INFRAPULSE_ENVIRONMENT: ${INFRAPULSE_ENVIRONMENT:-development}

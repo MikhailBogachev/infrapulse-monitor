@@ -47,7 +47,7 @@ def test_always_denied_before_dial(host: str, monkeypatch: pytest.MonkeyPatch) -
         pytest.fail("Forbidden literal reached a network path")
 
     monkeypatch.setattr(Resolver, "resolve", unexpected)
-    monkeypatch.setattr(HTTPProbe, "_request", unexpected)
+    monkeypatch.setattr(HTTPProbe, "send", unexpected)
     probe = HTTPProbe(policy, Resolver(ip_address("192.168.1.1")))
     assert probe.observe(f"https://{authority}:8443", "GET", 1).code == "destination_denied"
 

@@ -21,6 +21,7 @@ from infrapulse.api.v1.workspaces import (
     pagination_clock,
 )
 from infrapulse.egress.policy import DestinationPolicy
+from infrapulse.execution.locks import LockUnavailable
 from infrapulse.monitors import service
 from infrapulse.monitors.pagination import MonitorListing
 from infrapulse.monitors.schemas import (
@@ -42,6 +43,8 @@ class MonitorRoute(APIRoute):
                 return await handle(request)
             except (OperationalError, DatabaseTimeout):
                 raise database_unavailable("monitor_database_unavailable") from None
+            except LockUnavailable:
+                raise database_unavailable("monitor_start_unavailable") from None
             except service.InvalidMonitorConfiguration as exc:
                 errors = exc.error.errors(include_input=False, include_context=False)
                 for error in errors:
@@ -156,6 +159,7 @@ async def patch_monitor(
         data,
         partial(rate, request, "monitor_write"),
         cast(DestinationPolicy, request.app.state.destination_policy),
+        lock_root=request.app.state.settings.execution_lock_dir,
     )
 
 
@@ -164,7 +168,12 @@ async def pause_monitor(
     request: Request, id: UUID, data: MonitorAction, scope: OwnedScope, session: WorkspaceSession
 ) -> MonitorView:
     return await service.set_paused(
-        session, scope, id, paused=True, rate=partial(rate, request, "monitor_write")
+        session,
+        scope,
+        id,
+        paused=True,
+        rate=partial(rate, request, "monitor_write"),
+        lock_root=request.app.state.settings.execution_lock_dir,
     )
 
 
@@ -173,5 +182,10 @@ async def resume_monitor(
     request: Request, id: UUID, data: MonitorAction, scope: OwnedScope, session: WorkspaceSession
 ) -> MonitorView:
     return await service.set_paused(
-        session, scope, id, paused=False, rate=partial(rate, request, "monitor_write")
+        session,
+        scope,
+        id,
+        paused=False,
+        rate=partial(rate, request, "monitor_write"),
+        lock_root=request.app.state.settings.execution_lock_dir,
     )

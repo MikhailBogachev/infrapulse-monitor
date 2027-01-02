@@ -3,6 +3,7 @@
 import logging
 import socket
 import ssl
+from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -46,6 +47,14 @@ class Observation:
     status_code: int | None = None
 
 
+@dataclass(frozen=True)
+class PreparedProbe:
+    target: Target
+    address: Address
+    method: str
+    timeout: int
+
+
 class _TransportFault(Exception):
     pass
 
@@ -82,11 +91,14 @@ class _DeadlineStream(SyncStream):
             if server_hostname is None:
                 raise _TransportFault("tls_identity_missing")
             self._sock.settimeout(self._remaining())
-            tls = ssl_context.wrap_socket(self._sock, server_hostname=server_hostname)
+            self._sock = ssl_context.wrap_socket(
+                self._sock, server_hostname=server_hostname, do_handshake_on_connect=False
+            )
+            self._sock.do_handshake()
         except BaseException:
             self.close()
             raise
-        return _DeadlineStream(tls, self.deadline)
+        return self
 
 
 class _PinnedDial(httpcore.NetworkBackend):
@@ -95,6 +107,7 @@ class _PinnedDial(httpcore.NetworkBackend):
         self.address = address
         self.timeout = timeout
         self.started: float | None = None
+        self.stream: _DeadlineStream | None = None
 
     def connect_tcp(
         self,
@@ -115,10 +128,15 @@ class _PinnedDial(httpcore.NetworkBackend):
             peer = sock.getpeername()
             if effective_address(ip_address(peer[0])) != self.address or peer[1] != port:
                 raise _TransportFault("peer_mismatch")
-            return _DeadlineStream(sock, self.started + self.timeout)
+            self.stream = _DeadlineStream(sock, self.started + self.timeout)
+            return self.stream
         except BaseException:
             sock.close()
             raise
+
+    def close(self) -> None:
+        if self.stream is not None:
+            self.stream.close()
 
     def connect_unix_socket(
         self, path: str, timeout: float | None = None, socket_options: object = None
@@ -142,6 +160,12 @@ class HTTPProbe:
         return cls(installation.policy, Resolver(installation.resolver), ca_file=ca_file)
 
     def observe(self, url: str, method: str, timeout_seconds: int) -> Observation:
+        prepared = self.prepare(url, method, timeout_seconds)
+        if isinstance(prepared, Observation):
+            return prepared
+        return self.send(prepared)
+
+    def prepare(self, url: str, method: str, timeout_seconds: int) -> PreparedProbe | Observation:
         if (
             method not in {"GET", "HEAD"}
             or type(timeout_seconds) is not int
@@ -165,12 +189,20 @@ class HTTPProbe:
             not self._policy.permits(address, target.port) for address in addresses
         ):
             return Observation("ERROR", "destination_denied", datetime.now(UTC))
-        return self._request(target, effective_address(addresses[0]), method, timeout_seconds)
+        return PreparedProbe(target, effective_address(addresses[0]), method, timeout_seconds)
 
-    def _request(
-        self, target: Target, address: Address, method: str, timeout: float
+    def send(
+        self, prepared: PreparedProbe, *, request_written: Callable[[], None] | None = None
     ) -> Observation:
-        dial = _PinnedDial(target, address, timeout)
+        target, timeout = prepared.target, prepared.timeout
+        dial = _PinnedDial(target, prepared.address, timeout)
+
+        def trace(event: str, info: dict[str, object]) -> None:
+            # GET/HEAD have no body. Completion of this locked HTTP/1.1 phase
+            # confirms that the initial request, including its headers, was written.
+            if event == "http11.send_request_body.complete" and request_written is not None:
+                request_written()
+
         token = _probe_active.set(True)
         try:
             with httpx.HTTPTransport(
@@ -184,7 +216,10 @@ class HTTPProbe:
                 transport._pool._network_backend = dial
                 # Use the transport directly. No client redirects, proxies, or response body reads.
                 request = httpx.Request(
-                    method, target.url, headers={"Host": target.authority, "Connection": "close"}
+                    prepared.method,
+                    target.url,
+                    headers={"Host": target.authority, "Connection": "close"},
+                    extensions={"trace": trace} if request_written is not None else None,
                 )
                 response = transport.handle_request(request)
                 try:
@@ -213,7 +248,10 @@ class HTTPProbe:
         except (OSError, httpx.HTTPError):
             return self._fault("ERROR", "transport_failed", dial)
         finally:
-            _probe_active.reset(token)
+            try:
+                dial.close()
+            finally:
+                _probe_active.reset(token)
 
     @staticmethod
     def _fault(

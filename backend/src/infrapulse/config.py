@@ -51,6 +51,7 @@ class Settings(BaseSettings):
     redis_password: SecretStr | None = None
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     readiness_timeout: float = Field(default=2, gt=0, le=10)
+    execution_lock_dir: Path = Path("/locks")
     egress_policy_file: Path | None = None
     trusted_proxy: IPv4Address | IPv6Address | None = None
     public_origin: str | None = None

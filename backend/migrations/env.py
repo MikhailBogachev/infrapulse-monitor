@@ -2,6 +2,7 @@ from alembic import context
 from infrapulse.auth import models  # noqa: F401
 from infrapulse.config import Settings
 from infrapulse.database import Base
+from infrapulse.execution import models as execution_models  # noqa: F401
 from infrapulse.messaging import models as messaging_models  # noqa: F401
 from infrapulse.monitors import models as monitor_models  # noqa: F401
 from sqlalchemy import create_engine, pool, text

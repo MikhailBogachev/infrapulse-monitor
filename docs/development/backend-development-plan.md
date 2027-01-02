@@ -16,8 +16,9 @@
 | IP-010 | COMPLETED AND MERGED in PR #11. [Mandatory CI run 49795297186](https://github.com/MikhailBogachev/infrapulse-monitor/actions/runs/49795297186) passed 5/5 jobs. |
 | IP-011 | COMPLETED AND MERGED in PR #12. [Closure evidence](../project/decision-register.md#ip-011-closure). |
 | IP-012 | COMPLETED AND MERGED in PR #13. [Closure evidence](../project/decision-register.md#ip-012-closure). |
-| IP-013 | IN PROGRESS |
-| IP-014–IP-020 | PENDING |
+| IP-013 | COMPLETED AND MERGED in PR #14 |
+| IP-014 | IN PROGRESS |
+| IP-015–IP-020 | PENDING |
 | Stage 06–09 | PENDING |
 
 This plan defines the order, acceptance and evidence for Stage 05. The [PRD](../product/prd.md), [SRS](../product/srs.md), [business rules](../product/business-rules.md), [acceptance criteria](../product/acceptance-criteria.md), [backlog](../product/product-backlog.md) and [system design](../architecture/system-architecture.md) govern the implementation. See [Stage 04 setup](setup.md), the [six accepted experiments](technical-spikes.md) and [IP-007 Final Owner Acceptance](../project/decision-register.md#ip-007-verification) for the verified starting point.
@@ -159,16 +160,18 @@ Persist an outbox row with the business write and publish durable references thr
 
 ### IP-013 — Secure HTTP Transport & Egress Enforcement
 
-IP-013 is **IN PROGRESS**. See [implementation evidence](../product/requirements-traceability-matrix.md#ip-013-implementation-evidence) and the [Linux operator procedure](setup.md#native-linux-check-egress).
+IP-013 is **COMPLETED AND MERGED**. See the [closure record](../project/decision-register.md#ip-013-closure), [implementation evidence](../product/requirements-traceability-matrix.md#ip-013-implementation-evidence) and the [Linux operator procedure](setup.md#native-linux-check-egress).
 
 Security-critical. Apply the [approved outbound policy](../architecture/security-design.md#outbound-policy-and-pinned-transport) and [deployment controls](../architecture/deployment-design.md#restricted-egress). Implement strict HTTP(S) URL/port validation, exact A/AAAA resolution and IPv4/IPv6/mapped-address normalization, full answer-set validation, numeric destination pinning, preserved authority and mandatory TLS verification.
 
 - Verify eligible targets and refusal of forbidden or mixed answers, including always-deny over the operator allowlist and controlled changing DNS. Observe the effective destination and Host, SNI and certificate identity paths. Cover timeouts, TLS and IP SAN behavior, ignored proxy environment variables and disabled follow-up paths for redirects, retries, fallback, reconnect and cross-execution pooling.
-- On native Linux observe both address families, namespace and host enforcement including post-DNAT, exact service peers and ports, and fail-closed startup/recreation for missing, stale or drifted policy. Monitor target rules and worker infrastructure service exceptions are distinct. Gather connection and network evidence for AC-051 and AC-052. Production code gets separate evidence from the Stage 04 fixtures. R-02 remains open pending that evidence.
+- On native Linux observe both address families, namespace and host enforcement including post-DNAT, exact service peers and ports, and fail-closed startup/recreation for missing, stale or drifted policy. Monitor target rules and worker infrastructure service exceptions are distinct. Gather connection and network evidence for AC-051 and AC-052. Production code gets separate evidence from the Stage 04 fixtures. The closure record confirms verification of both worker generations. R-02 retains the integrated verification gate.
 
 <a id="ip-014"></a>
 
 ### IP-014 — Worker Execution Guard
+
+IP-014 is **IN PROGRESS**. See the [execution guard evidence](../product/requirements-traceability-matrix.md#ip-014-implementation-evidence) and [host recovery procedure](setup.md#worker-execution-guard).
 
 Reliability-critical. Integrate [AD-014](../project/decision-register.md#ad-014), the shared per-monitor start and execution locks, durable lease and execution/configuration identity, prefork child ownership and exact prior-generation termination proof. Use only minimal coordination storage and controlled fixtures.
 

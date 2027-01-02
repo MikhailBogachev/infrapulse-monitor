@@ -9,6 +9,11 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from infrapulse.config import Settings
 from infrapulse.database import make_sync_sessions
+from infrapulse.egress.installation import POLICY_FILE, Installation
+from infrapulse.egress.start import admitted
+from infrapulse.egress.transport import HTTPProbe
+from infrapulse.execution.guard import ExecutionGuard
+from infrapulse.execution.identity import Owner
 from infrapulse.logging import configure_logging
 from infrapulse.messaging.topology import QUEUES, dead_queue, work_queue
 
@@ -17,6 +22,7 @@ app = Celery("infrapulse", broker=settings.broker_url)
 log = structlog.get_logger()
 engine: Engine | None = None
 sessions: sessionmaker[Session] | None = None
+child_pid: int | None = None
 ready_file = Path(os.getenv("INFRAPULSE_WORKER_READY_FILE", "/tmp/infrapulse-worker.ready"))
 
 
@@ -75,16 +81,28 @@ def validate_worker_configuration(**kwargs: Any) -> None:
 
 @signals.worker_process_init.connect
 def initialize_child(**kwargs: Any) -> None:
-    global engine, sessions
+    global child_pid, engine, sessions
     engine, sessions = make_sync_sessions(settings)
+    child_pid = os.getpid()
 
 
 @signals.worker_process_shutdown.connect
 def dispose_child(**kwargs: Any) -> None:
-    global engine, sessions
+    global child_pid, engine, sessions
+    child_pid = None
     if engine is not None:
         engine.dispose()
     engine, sessions = None, None
+
+
+def check_execution_resources() -> tuple[ExecutionGuard, HTTPProbe]:
+    """Build guarded check resources inside the admitted prefork child."""
+    if sessions is None or child_pid != os.getpid() or not admitted():
+        raise RuntimeError("Guarded check worker unavailable")
+    return (
+        ExecutionGuard(sessions, settings.execution_lock_dir, Owner.current()),
+        HTTPProbe.from_installation(Installation.read(POLICY_FILE)),
+    )
 
 
 def smoke_database(task: Task) -> None:

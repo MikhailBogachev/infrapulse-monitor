@@ -29,6 +29,12 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - type: bind
+        source: ${INFRAPULSE_GUARD_PROOFS:-/var/lib/infrapulse/guard-exits}
+        target: /run/infrapulse-guard-exits
+        read_only: true
+        bind:
+          create_host_path: false
   postgres:
     networks:
       control:
