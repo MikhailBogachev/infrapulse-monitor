@@ -208,7 +208,7 @@ Use the [Bearer-protected monitor routes](../architecture/api-design.md#endpoint
 | Resume from paused | PENDING | Clear streaks and open an active epoch with first due within one interval. |
 | Repeated pause/resume or same-value edit | Retain state | Preserve the returned row, including version and timestamps. |
 
-First due times are distributed across the interval by monitor UUID. The API records cadence metadata. Actual dispatch and manual execution are delivered by IP-015. Incident updates on URL changes belong to IP-016. Full DELETE is delivered by IP-019.
+First due times are distributed across the interval by monitor UUID. The API records cadence metadata. IP-015 implements dispatch and manual execution with the [production settlement gate](#scheduler-and-check-execution). Incident updates on URL changes belong to IP-016. Full DELETE is delivered by IP-019.
 
 Run `make lint typecheck test test-integration` locally. The [disposable Compose procedure](#users-and-workspaces) runs the same smoke script through Nginx and now includes monitor validation, ownership, paging, versioning and lifecycle.
 
@@ -241,7 +241,7 @@ sudo env PYTHONPATH="$PWD/backend/src" "$PWD/.venv/bin/python" \
 
 The check worker starts with `network_mode: none` and exits after 30 seconds if the host cannot grant admission. The host installs default-deny input/output rules in the worker namespace, plus host input and post-DNAT forwarding controls, before adding either veth. It verifies both live rulesets and the mounted policy before publishing the receipt. The worker verifies the receipt against its current namespace and policy bytes in root-owned tmpfs. The production overlay uses numeric DB and broker addresses. Host policy permits their configured IPv4/IPv6 peers on TCP 5432 and 5672, the selected resolver on TCP/UDP 53, IPv6 neighbor discovery and eligible target traffic. The namespace blocks loopback access, including the Docker stub resolver. The host forwarding hook denies DNAT on worker flows.
 
-For changes, capture the old generation, drain and stop the check worker, and attest exit as described in the [worker guard procedure](#worker-execution-guard). Confirm its attachments have disappeared, update the versioned policy and recreate the API and check worker. If provisioning fails, inspect the reported Linux or Docker error, remove the stopped check worker container and repeat on a fresh instance. Keep the affected workload stopped during firewall or route changes. Firewall administration is trusted and the admission receipt attests the startup check. Product check dispatch is assigned to IP-015.
+For changes, capture the old generation, drain and stop the check worker, and attest exit as described in the [worker guard procedure](#worker-execution-guard). Confirm its attachments have disappeared, update the versioned policy and recreate the API and check worker. If provisioning fails, inspect the reported Linux or Docker error, remove the stopped check worker container and repeat on a fresh instance. Keep the affected workload stopped during firewall or route changes. Firewall administration is trusted and the admission receipt attests the startup check. Product checks depend on IP-016 settlement.
 
 Run `make test-secure-transport` after `make spike-runner` for fixture-local HTTP(S) evidence. Run `sudo make test-linux-egress` on a disposable native Linux runner with the fixture image preloaded. This target enters fresh mount and network namespaces and runs production provisioning against controlled peers. [IP-013 evidence](../product/requirements-traceability-matrix.md#ip-013-implementation-evidence) links the accepted native run.
 
@@ -356,7 +356,36 @@ Run capture while the original container is present and running. Run attest befo
 ```bash
 mkdir -p spike-logs
 set -o pipefail
-sudo make test-linux-execution-guard 2>&1 | tee spike-logs/ip014-execution-guard.log
+sudo make test-linux-execution-guard 2>&1 | tee spike-logs/ip014-ip015-execution.log
 ```
 
 The native run verifies host exit refusal while the original generation lives, absent and mismatched proofs, successful host attestation, identical lock device/inode pairs across containers, peer-observed close before successor accept and stale-result rejection. The required `linux-compose-topology` job publishes the log in the `linux-compose-topology` artifact. The required `linux-egress-fixture` job independently retains production IP-013 admission, filtering and worker replacement coverage. Docker Desktop runs provide local fixture evidence.
+
+
+## Scheduler and check execution
+
+Start the usual Compose stack with `make up`. The scheduler runs one Beat with a
+shared lock and supervises the existing two-child control worker. Compose restarts
+the scheduler if either process exits unexpectedly. The one-second wakeups expire
+after two seconds. PostgreSQL retains the schedule cursor, reservations and outbox
+state between ticks. Control handles bounded dispatch, queued reconciliation and
+relay work. Guarded recovery runs in the check pool and uses the same lock and
+owner proof as execution.
+
+An eligible `POST /api/v1/monitors/{id}/checks` returns 503 in the standard IP-015
+runtime, and product dispatch remains disabled until IP-016 supplies its atomic
+settlement coordinator. The controlled settlement in the verification fixture is
+loaded using a separate test worker command. The progress route remains scoped and
+returns null for the retained result until IP-016 provides history. The production
+coordinator will receive the captured check inside the guard's settlement transaction.
+It must validate the current monitor lifecycle, retain eligible stale observations and
+refuse history writes for a tombstoned monitor.
+
+Run `make test-integration` for PostgreSQL, API and migration evidence. Run
+`make test-outbox-compose` for the broker-backed relay regressions and
+`make test-execution-guard` for the isolated TLS, worker loss, settlement loss and
+supervisor scenarios. Use the same [native Linux guard command](#verification-commands)
+for the remaining host generation and egress gates. The combined CI evidence is
+recorded in `spike-logs/ip014-ip015-execution.log` in the `linux-compose-topology`
+artifact. The independent IP-013 regression remains in the `linux-egress-spike`
+artifact in `spike-logs/ip013-linux-egress.log`.

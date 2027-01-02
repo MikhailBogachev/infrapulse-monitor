@@ -222,8 +222,11 @@ def _failed(row: Outbox, budget: PublicationBudget, now: datetime, failure: Fail
 
 
 class Relay:
-    def __init__(self, sessions: sessionmaker[Session], settings: Settings) -> None:
+    def __init__(
+        self, sessions: sessionmaker[Session], settings: Settings, *, kinds: tuple[Kind, ...] = ()
+    ) -> None:
         self.sessions = sessions
+        self.kinds = kinds
         self.batch_size = settings.outbox_batch_size
         self.claim_ttl = timedelta(seconds=settings.outbox_claim_ttl_seconds)
 
@@ -233,12 +236,15 @@ class Relay:
             due_before = _db_now(session)
         for _ in range(self.batch_size):
             with self.sessions.begin() as session:
-                row = session.scalar(
+                query = (
                     select(Outbox)
                     .where(Outbox.state == "pending", Outbox.available_at <= due_before)
                     .order_by(Outbox.available_at, Outbox.id)
                     .limit(1)
                     .with_for_update(skip_locked=True)
+                )
+                row = session.scalar(
+                    query.where(Outbox.kind.in_(self.kinds)) if self.kinds else query
                 )
                 if row is None:
                     return
@@ -302,12 +308,15 @@ class Relay:
     def recover_expired(self) -> int:
         quarantined: list[UUID] = []
         with self.sessions.begin() as session:
-            rows = session.scalars(
+            query = (
                 select(Outbox)
                 .where(Outbox.state == "claimed", Outbox.claim_until <= func.statement_timestamp())
                 .order_by(Outbox.claim_until, Outbox.id)
                 .limit(self.batch_size)
                 .with_for_update(skip_locked=True)
+            )
+            rows = session.scalars(
+                query.where(Outbox.kind.in_(self.kinds)) if self.kinds else query
             ).all()
             for row in rows:
                 budget = _lock_budget(session, _work(row))

@@ -15,6 +15,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from infrapulse.auth.models import Workspace
 from infrapulse.database import Base
+from infrapulse.execution.reservations import CheckExecution
 
 WORK_KEY = ("workspace_id", "kind", "reference_id")
 REFERENCE_COLUMNS = {
@@ -52,6 +53,11 @@ class Outbox(Base):
             WORK_KEY,
             [f"outbox_budget.{column}" for column in WORK_KEY],
             name="fk_outbox_budget",
+        ),
+        ForeignKeyConstraint(
+            ("workspace_id", "execution_id"),
+            (CheckExecution.__table__.c.workspace_id, CheckExecution.__table__.c.id),
+            name="fk_outbox_check_execution",
         ),
         CheckConstraint(
             "num_nonnulls(execution_id, transition_id, delivery_id) = 1 AND "

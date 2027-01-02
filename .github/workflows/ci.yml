@@ -151,9 +151,9 @@ jobs:
       - name: Verify the supported Compose topology on native Linux
         shell: bash
         run: sudo make spike-topology 2>&1 | tee spike-logs/linux-compose-topology.log
-      - name: Verify the IP-014 guard with native Linux prefork and generation exit
+      - name: Verify IP-014 and IP-015 with native Linux prefork and generation exit
         shell: bash
-        run: sudo make test-linux-execution-guard 2>&1 | tee spike-logs/ip014-execution-guard.log
+        run: sudo make test-linux-execution-guard 2>&1 | tee spike-logs/ip014-ip015-execution.log
       - name: Preserve Compose topology diagnostics
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

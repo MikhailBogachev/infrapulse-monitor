@@ -161,7 +161,7 @@ def execute(label, monitor, version, epoch, mode):
                 wait(f"{label}.send")
         return original_write(stream, buffer, timeout)
 
-    # This task is loaded only by the fixture. The real runtime still has smoke tasks only.
+    # This task is loaded only by the fixture. Production settlement is disabled pending IP-016.
     guard = ExecutionGuard(worker.sessions, ROOT, owner)
     probe = FixtureProbe(policy(), Resolver("10.214.14.21"), ca_file=DATA / "cert.pem")
     with (
@@ -207,7 +207,7 @@ class Handler(socketserver.BaseRequestHandler):
                     return
                 headers += block
             path = headers.split(b" ", 2)[1].decode().removeprefix("/")
-            assert path in {"primary", "other", "edited"}
+            assert path in {"primary", "other", "edited", "ip015-retry", "ip015-manual"}
             with self.server.lock:
                 sequence = self.server.sequence.get(path, 0) + 1
                 self.server.sequence[path] = sequence
@@ -248,7 +248,7 @@ async def unlimited(_workspace):
 
 
 async def seed():
-    FILES.mkdir()
+    FILES.mkdir(exist_ok=True)
     engine, sessions = make_async_sessions(Settings.load())
     try:
         async with sessions() as session:
@@ -349,6 +349,8 @@ class Fixture:
 
     def main_races(self):
         primary, other = self.monitor(), self.monitor("other")
+        with self.sessions() as session:
+            outbox_before = session.scalars(text("SELECT id FROM outbox ORDER BY id")).all()
         self.send("first", primary, "phases")
         wait("first.dial")
         before = self.claim(primary)
@@ -451,7 +453,7 @@ class Fixture:
             assert session.scalars(
                 text("SELECT label FROM ip014_fixture_result ORDER BY label")
             ).all() == ["first", "other"]
-            assert session.scalar(text("SELECT count(*) FROM outbox")) == 0
+            assert session.scalars(text("SELECT id FROM outbox ORDER BY id")).all() == outbox_before
 
     def stop_child(self, mode, sequence):
         monitor = self.monitor()
@@ -495,7 +497,12 @@ class Fixture:
         assert current.execution_id != stale.execution_id
         observed = Observation("SUCCESS", "fixture", datetime.now(UTC), status_code=204)
         guard = ExecutionGuard(self.sessions, ROOT, owner)
-        assert guard._finish(stale, observed, settlement("stale-generation")) == "stale"
+        assert (
+            guard._finish(
+                stale, observed, 0, None, settlement("stale-generation"), start_busy=False
+            )
+            == "stale"
+        )
         assert self.claim(monitor).execution_id == current.execution_id
         with self.sessions() as session:
             assert (
@@ -570,7 +577,12 @@ class Fixture:
         )
         guard = ExecutionGuard(self.sessions, ROOT, stale.owner)
         observed = Observation("SUCCESS", "fixture", datetime.now(UTC), status_code=204)
-        assert guard._finish(stale, observed, settlement("stale-generation")) == "stale"
+        assert (
+            guard._finish(
+                stale, observed, 0, None, settlement("stale-generation"), start_busy=False
+            )
+            == "stale"
+        )
         assert self.claim(monitor).execution_id == new.execution_id
         self.settle_connection("new-generation", "edited-7")
         assert int(wait("edited-7.request")) > int(wait("edited-6.closed"))

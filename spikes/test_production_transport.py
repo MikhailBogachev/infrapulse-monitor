@@ -7,10 +7,11 @@ from collections.abc import Callable
 from pathlib import Path
 from time import monotonic
 
+import httpx
 import pytest
 from infrapulse.egress.dns import Resolver
 from infrapulse.egress.policy import DestinationPolicy
-from infrapulse.egress.transport import HTTPProbe
+from infrapulse.egress.transport import HTTPProbe, PreparedProbe
 from test_transport import Address, dns_fixture, endpoint, fixture_addresses, tls_contexts
 
 
@@ -281,3 +282,29 @@ def test_missing_ip_san_aborts_tls(tmp_path: Path) -> None:
         assert probe.observe(f"https://probe.test:{port}/", "GET", 2).outcome == "SUCCESS"
         assert probe.observe(f"https://{address}:{port}/", "GET", 2).code == "certificate_invalid"
         assert hosts == [f"probe.test:{port}"] and sni == ["probe.test", None]
+
+
+@pytest.mark.parametrize(
+    ("exception", "code"),
+    [
+        (httpx.PoolTimeout, "transport_pool_unavailable"),
+        (httpx.ReadTimeout, "transport_timeout_before_dial"),
+    ],
+)
+def test_timeout_before_numeric_dial_is_platform_error(
+    monkeypatch: pytest.MonkeyPatch, exception: type[httpx.TimeoutException], code: str
+) -> None:
+    def fail_before_dial(*_args: object) -> httpx.Response:
+        raise exception("fixture transport failure")
+
+    address, _ = fixture_addresses()
+    probe = HTTPProbe(
+        DestinationPolicy(internal=(ipaddress.ip_network(address),)),
+        Resolver(ipaddress.IPv4Address("127.0.0.1"), 1),
+    )
+    prepared = probe.prepare(f"http://{address}/", "GET", 2)
+    assert isinstance(prepared, PreparedProbe)
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", fail_before_dial)
+    observed = probe.send(prepared)
+    assert (observed.outcome, observed.code) == ("ERROR", code)
+    assert observed.dial_started_monotonic is observed.latency_seconds is None

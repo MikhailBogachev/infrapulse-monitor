@@ -84,7 +84,8 @@ def database(auth_database: Settings) -> Iterator[Settings]:
             session.execute(
                 text(
                     "TRUNCATE user_account, workspace, refresh_family, refresh_token, "
-                    "monitor, schedule_epoch, outbox, outbox_budget, execution_claim"
+                    "monitor, schedule_epoch, schedule_gap, outbox, outbox_budget, "
+                    "execution_claim, check_execution"
                 )
             )
             session.execute(

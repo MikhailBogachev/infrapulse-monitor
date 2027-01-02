@@ -68,6 +68,10 @@ class Monitor(Base):
     recovery_streak: Mapped[int] = mapped_column(BigInteger)
     schedule_epoch_id: Mapped[UUID]
     next_check_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    check_sequence: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
+    last_manual_accepted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=FetchedValue()
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     deleted_at: Mapped[datetime | None] = mapped_column(

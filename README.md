@@ -8,7 +8,7 @@ Open-source, self-hosted infrastructure and API monitoring platform with a web i
 - Stage 02 — System Design is COMPLETED AND APPROVED.
 - Stage 03 — UI/UX is COMPLETED AND APPROVED.
 - Stage 04 — Development Setup is COMPLETED AND APPROVED.
-- Stage 05 — Backend and M2 — Secure Monitoring Foundation are IN PROGRESS under the [approved Backend Development Plan](docs/development/backend-development-plan.md).
+- Stage 05 — Backend and M3 — Monitoring Business Core are IN PROGRESS under the [approved Backend Development Plan](docs/development/backend-development-plan.md). M2 — Secure Monitoring Foundation is complete.
 - IP-000 — Project Context Initialization is accepted.
 - IP-001 — Project Initialization Baseline Corrections is complete and merged.
 - IP-002 — Product Discovery Decision Review is approved.

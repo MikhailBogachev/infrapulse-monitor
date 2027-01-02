@@ -45,6 +45,7 @@ class Observation:
     finished_at: datetime
     latency_seconds: float | None = None
     status_code: int | None = None
+    dial_started_monotonic: float | None = None
 
 
 @dataclass(frozen=True)
@@ -228,14 +229,28 @@ class HTTPProbe:
                     elapsed = monotonic() - dial.started
                     finished = datetime.now(UTC)
                     if elapsed >= timeout:
-                        return Observation("TIMEOUT", "target_deadline", finished, elapsed)
+                        return Observation(
+                            "TIMEOUT",
+                            "target_deadline",
+                            finished,
+                            elapsed,
+                            dial_started_monotonic=dial.started,
+                        )
                     status = response.status_code
                     if 200 <= status <= 299:
-                        return Observation("SUCCESS", "http_success", finished, elapsed, status)
-                    return Observation("FAILURE", "unexpected_status", finished, elapsed, status)
+                        return Observation(
+                            "SUCCESS", "http_success", finished, elapsed, status, dial.started
+                        )
+                    return Observation(
+                        "FAILURE", "unexpected_status", finished, elapsed, status, dial.started
+                    )
                 finally:
                     response.close()
+        except httpx.PoolTimeout:
+            return self._fault("ERROR", "transport_pool_unavailable", dial)
         except (TimeoutError, httpx.TimeoutException):
+            if dial.started is None:
+                return self._fault("ERROR", "transport_timeout_before_dial", dial)
             return self._fault("TIMEOUT", "target_deadline", dial)
         except ConnectionRefusedError:
             return self._fault("FAILURE", "connection_refused", dial)
@@ -258,4 +273,6 @@ class HTTPProbe:
         outcome: Literal["TIMEOUT", "ERROR", "FAILURE"], code: str, dial: _PinnedDial
     ) -> Observation:
         elapsed = monotonic() - dial.started if dial.started is not None else None
-        return Observation(outcome, code, datetime.now(UTC), elapsed)
+        return Observation(
+            outcome, code, datetime.now(UTC), elapsed, dial_started_monotonic=dial.started
+        )
